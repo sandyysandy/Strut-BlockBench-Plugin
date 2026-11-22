@@ -45,6 +45,8 @@ export interface ActorMeta {
     pivots?: Record<string, [number, number, number]>;
     /** The uuids of the textures loaded for the actor's model, so swapping the model takes them out again */
     textures?: string[];
+    /** The uuid of the actor's group, so renaming the group (a label) does not make another actor of it */
+    group?: string;
 }
 
 export interface AnimationMeta {
@@ -98,19 +100,69 @@ export function unlockGeometry(): void {
     }
 }
 
-/** The actors of the open project: its top level groups named {@code @<role>}, by role */
+/** A role name made from a group's label: lower case, anything else an underscore */
+function roleFromLabel(label: string): string {
+    return label.toLowerCase().replace(/[^a-z0-9_./-]+/g, '_');
+}
+
+/**
+ * The actors of the open project: its top level groups named {@code @<label>}, by role
+ * <p>
+ * A group is an actor by its uuid, kept in the scene's data, so renaming it changes only its label. The role of an actor that fills a slot of the kind of scene stays the
+ * slot's; the role of any other actor follows the label (as lower case), so renaming it renames the actor. A group found by its name only (a scene from before the uuid was
+ * kept, or a group just made) is an actor of that role
+ */
 export function actorGroups(): Map<string, any> {
+    const meta = readMeta();
     const actors = new Map<string, any>();
+    const slots = new Set((meta?.template?.roles ?? []).map(role => role.id));
+    let changed = false;
 
     for (const node of (Outliner as any).root as any[]) {
-        if (node instanceof Group && typeof node.name === 'string' && node.name.startsWith(ACTOR_PREFIX) && node.name.length > ACTOR_PREFIX.length)
-            actors.set(node.name.slice(ACTOR_PREFIX.length), node);
+        if (!(node instanceof Group) || typeof node.name !== 'string' || !node.name.startsWith(ACTOR_PREFIX) || node.name.length <= ACTOR_PREFIX.length)
+            continue;
+
+        const label = node.name.slice(ACTOR_PREFIX.length);
+        let role = meta ? Object.keys(meta.actors).find(key => meta.actors[key].group === node.uuid) : undefined;
+
+        if (meta && role !== undefined && !slots.has(role)) {
+            const wanted = roleFromLabel(label);
+
+            if (wanted !== role && wanted !== '' && !(wanted in meta.actors) && !actors.has(wanted)) {
+                meta.actors[wanted] = meta.actors[role];
+                delete meta.actors[role];
+
+                for (const animation of Object.values(meta.animations)) {
+                    if (animation.shifts && role in animation.shifts) {
+                        animation.shifts[wanted] = animation.shifts[role];
+                        delete animation.shifts[role];
+                    }
+                }
+
+                role = wanted;
+                changed = true;
+            }
+        }
+
+        if (role === undefined) {
+            role = label;
+
+            if (meta?.actors[role] && meta.actors[role].group === undefined) {
+                meta.actors[role].group = node.uuid;
+                changed = true;
+            }
+        }
+
+        if (!actors.has(role))
+            actors.set(role, node);
     }
+
+    if (changed && meta)
+        writeMeta(meta);
 
     return actors;
 }
 
-/** Whether {@code node} is {@code group} or somewhere under it */
 export function isUnder(node: any, group: any): boolean {
     for (let at = node; at; at = at.parent) {
         if (at === group)
@@ -143,7 +195,7 @@ export function addActor(role: string, skeleton: string, model: RawBinaryModel, 
     const loaded = loadModelInto(group, model, images);
     const meta = metaOrNew(String((Project as any).name || 'scene'), '');
 
-    meta.actors[role] = { skeleton, model: modelName, pivots: loaded.pivots, textures: loaded.textures, ...extra };
+    meta.actors[role] = { skeleton, model: modelName, pivots: loaded.pivots, textures: loaded.textures, group: group.uuid, ...extra };
     meta.namespace = meta.namespace || skeleton.slice(0, skeleton.indexOf(':'));
     meta.scene = meta.scene === 'scene' || meta.scene === '' ? sceneNameOf(String((Project as any).name || 'scene')) : meta.scene;
     writeMeta(meta);
