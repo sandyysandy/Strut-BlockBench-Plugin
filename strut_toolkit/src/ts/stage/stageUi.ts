@@ -6,7 +6,7 @@ import { actorGroups, addActor, addClipForPhase, addFreeClip, exportWorkspaceFil
 import { SceneTemplate } from './sceneTemplate';
 import { installApi, registry, uninstallApi } from './templateRegistry';
 import { Problem } from './stageFormat';
-import { ImageFile, matchTextures } from './textureMatch';
+import { ImageFile, imageDataUrl, matchTextures } from './textureMatch';
 import { workspaceFormat } from './workspaceFormat';
 import { createScenePanel, deleteScenePanel } from './scenePanel';
 import { startTour } from '../tour/tourManager';
@@ -87,7 +87,7 @@ function pickTextures(modelName: string, textureNames: readonly string[], then: 
             extensions: ['png'],
             readtype: 'image',
             multiple: true,
-        }, (files: any[]) => then(files.map(file => ({ name: String(file.name ?? ''), content: String(file.content ?? '') }))));
+        }, (files: any[]) => void Promise.all(files.map(async file => ({ name: String(file.name ?? ''), content: await imageDataUrl(String(file.content ?? '')) }))).then(then));
     });
 }
 
@@ -250,7 +250,7 @@ async function addPresetActor(preset: ActorPreset, role: string, extra: { compat
             const image = await readFile(path, 'image');
 
             if (image && typeof image.content === 'string')
-                images.push({ name: path, content: image.content });
+                images.push({ name: path, content: await imageDataUrl(image.content) });
         }
 
         const report = textureReport(model, images);
@@ -699,12 +699,28 @@ export function toggleVariablePlaceholders(): void {
     applyVariablesVisibility();
 }
 
+/** A texture that was saved as a path to its image (an earlier build did, on the desktop) is made a real image again, from the file if it is still there */
+async function repairTextures(): Promise<void> {
+    for (const texture of (Texture as any).all as any[]) {
+        const source = String(texture.source ?? '');
+
+        if (source === '' || source.startsWith('data:'))
+            continue;
+
+        const data = await imageDataUrl(source);
+
+        if (data.startsWith('data:'))
+            texture.fromDataURL(data);
+    }
+}
+
 /** A scene is for animating only: it is opened in Animate mode (a scene has no Edit mode to start in) */
 function animateOnly(): void {
     if (!isStrutWorkspace())
         return;
 
     unlockGeometry();
+    void repairTextures();
     applyVariablesVisibility();
 
     if (Mode.selected?.id !== 'animate')

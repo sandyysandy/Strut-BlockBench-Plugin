@@ -21052,7 +21052,7 @@ function pickTextures(modelName, textureNames, then) {
             extensions: ['png'],
             readtype: 'image',
             multiple: true,
-        }, (files) => then(files.map(file => { var _a, _b; return ({ name: String((_a = file.name) !== null && _a !== void 0 ? _a : ''), content: String((_b = file.content) !== null && _b !== void 0 ? _b : '') }); })));
+        }, (files) => void Promise.all(files.map(async (file) => { var _a, _b; return ({ name: String((_a = file.name) !== null && _a !== void 0 ? _a : ''), content: await (0,_textureMatch__WEBPACK_IMPORTED_MODULE_1__.imageDataUrl)(String((_b = file.content) !== null && _b !== void 0 ? _b : '')) }); })).then(then));
     });
 }
 function textureReport(model, files) {
@@ -21169,7 +21169,7 @@ async function addPresetActor(preset, role, extra = {}) {
         for (const path of preset.textures) {
             const image = await (0,_actorPresets__WEBPACK_IMPORTED_MODULE_4__.readFile)(path, 'image');
             if (image && typeof image.content === 'string')
-                images.push({ name: path, content: image.content });
+                images.push({ name: path, content: await (0,_textureMatch__WEBPACK_IMPORTED_MODULE_1__.imageDataUrl)(image.content) });
         }
         const report = textureReport(model, images);
         (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.addActor)(role, preset.skeleton, model, preset.name, Object.assign(Object.assign(Object.assign({}, (preset.compatible.length > 0 ? { compatible: [...preset.compatible] } : {})), (preset.camera !== '' ? { camera: preset.camera } : {})), extra), report.images);
@@ -21526,12 +21526,25 @@ function toggleVariablePlaceholders() {
     variablesShown = !variablesShown;
     applyVariablesVisibility();
 }
+/** A texture that was saved as a path to its image (an earlier build did, on the desktop) is made a real image again, from the file if it is still there */
+async function repairTextures() {
+    var _a;
+    for (const texture of Texture.all) {
+        const source = String((_a = texture.source) !== null && _a !== void 0 ? _a : '');
+        if (source === '' || source.startsWith('data:'))
+            continue;
+        const data = await (0,_textureMatch__WEBPACK_IMPORTED_MODULE_1__.imageDataUrl)(source);
+        if (data.startsWith('data:'))
+            texture.fromDataURL(data);
+    }
+}
 /** A scene is for animating only: it is opened in Animate mode (a scene has no Edit mode to start in) */
 function animateOnly() {
     var _a;
     if (!(0,_utils__WEBPACK_IMPORTED_MODULE_10__.isStrutWorkspace)())
         return;
     (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.unlockGeometry)();
+    void repairTextures();
     applyVariablesVisibility();
     if (((_a = Mode.selected) === null || _a === void 0 ? void 0 : _a.id) !== 'animate')
         Modes.options.animate.select();
@@ -21797,6 +21810,7 @@ function uninstallApi() {
 "use strict";
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   imageDataUrl: () => (/* binding */ imageDataUrl),
 /* harmony export */   matchTextures: () => (/* binding */ matchTextures)
 /* harmony export */ });
 /**
@@ -21833,6 +21847,43 @@ function matchTextures(textureNames, files) {
         missing: textureNames.filter(texture => !images.has(texture)),
         unused: files.filter(file => !taken.has(file)).map(file => file.name),
     };
+}
+/**
+ * An image as a data URL, whatever Blockbench gave for it. Reading an image on the desktop gives its file path (or a file URL), not its pixels: a texture made from that is
+ * saved with the path as its source, and the scene opens without it where the file is not (or no longer) there. A data URL is kept in the project itself
+ */
+async function imageDataUrl(content) {
+    if (content.startsWith('data:') || content === '')
+        return content;
+    const bytes = await readBytes(content);
+    if (!bytes)
+        return content;
+    let binary = '';
+    for (let at = 0; at < bytes.length; at += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    const lower = content.toLowerCase();
+    const type = lower.endsWith('.jpg') || lower.endsWith('.jpeg') ? 'image/jpeg' : 'image/png';
+    return `data:${type};base64,${btoa(binary)}`;
+}
+async function readBytes(source) {
+    var _a, _b;
+    const path = source.startsWith('file://') ? decodeURI(source.slice(source.startsWith('file:///') ? 8 : 7)) : source;
+    try {
+        // the desktop app: the file itself
+        const fs = (_b = (_a = globalThis).require) === null || _b === void 0 ? void 0 : _b.call(_a, 'fs');
+        if (fs && fs.existsSync(path))
+            return new Uint8Array(fs.readFileSync(path));
+    }
+    catch (_c) {
+        // not the desktop app, or not readable that way
+    }
+    try {
+        const response = await fetch(source);
+        return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+    }
+    catch (_d) {
+        return null;
+    }
 }
 
 

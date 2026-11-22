@@ -55,3 +55,51 @@ export function matchTextures(textureNames: readonly string[], files: readonly I
         unused: files.filter(file => !taken.has(file)).map(file => file.name),
     };
 }
+
+/**
+ * An image as a data URL, whatever Blockbench gave for it. Reading an image on the desktop gives its file path (or a file URL), not its pixels: a texture made from that is
+ * saved with the path as its source, and the scene opens without it where the file is not (or no longer) there. A data URL is kept in the project itself
+ */
+export async function imageDataUrl(content: string): Promise<string> {
+    if (content.startsWith('data:') || content === '')
+        return content;
+
+    const bytes = await readBytes(content);
+
+    if (!bytes)
+        return content;
+
+    let binary = '';
+
+    for (let at = 0; at < bytes.length; at += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+
+    const lower = content.toLowerCase();
+    const type = lower.endsWith('.jpg') || lower.endsWith('.jpeg') ? 'image/jpeg' : 'image/png';
+
+    return `data:${type};base64,${btoa(binary)}`;
+}
+
+async function readBytes(source: string): Promise<Uint8Array | null> {
+    const path = source.startsWith('file://') ? decodeURI(source.slice(source.startsWith('file:///') ? 8 : 7)) : source;
+
+    try {
+        // the desktop app: the file itself
+        const fs = (globalThis as any).require?.('fs');
+
+        if (fs && fs.existsSync(path))
+            return new Uint8Array(fs.readFileSync(path));
+    }
+    catch {
+        // not the desktop app, or not readable that way
+    }
+
+    try {
+        const response = await fetch(source);
+
+        return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+    }
+    catch {
+        return null;
+    }
+}

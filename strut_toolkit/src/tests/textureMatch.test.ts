@@ -36,3 +36,27 @@ describe('which image is which texture', () => {
         expect(matchTextures(['a', 'b'], []).missing).toEqual(['a', 'b']);
     });
 });
+
+describe('an image as a data URL', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { imageDataUrl } = require('../ts/stage/textureMatch');
+
+    afterEach(() => {
+        delete (globalThis as any).require;
+    });
+
+    test('a data URL is left as it is', async () => {
+        expect(await imageDataUrl('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+    });
+
+    test('a path the desktop can read becomes the image itself, so the scene keeps it', async () => {
+        (globalThis as any).require = () => ({ existsSync: (path: string) => path === 'C:/packs/a.png', readFileSync: () => Buffer.from([1, 2, 3]) });
+
+        expect(await imageDataUrl('C:/packs/a.png')).toBe('data:image/png;base64,AQID');
+        expect(await imageDataUrl('file:///C:/packs/a.png')).toBe('data:image/png;base64,AQID');
+    });
+
+    test('a path that cannot be read is given back unchanged', async () => {
+        expect(await imageDataUrl('C:/nowhere/a.png')).toBe('C:/nowhere/a.png');
+    });
+});
