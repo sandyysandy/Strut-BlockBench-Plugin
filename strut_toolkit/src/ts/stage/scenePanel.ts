@@ -172,8 +172,8 @@ export function createScenePanel(handlers: ScenePanelHandlers): void {
                     <h4>Characters</h4>
                     <div v-for="slot in overview.slots" :key="slot.id" class="strut_row" :class="{empty: !slot.actor, hidden_actor: slot.actor && !slot.actor.visible}">
                         <div class="strut_text">
-                            <div class="strut_title">{{ slot.name }}<span v-if="slot.lead"> (lead)</span><span v-if="!slot.required"> (optional)</span></div>
-                            <div class="strut_note" :title="slot.actor ? slot.actor.skeleton : slot.description">{{ slot.actor ? slot.actor.model || slot.actor.skeleton : (slot.description || (slot.skeleton ? 'on ' + slot.skeleton : 'nobody yet')) }}</div>
+                            <div class="strut_title">{{ slot.actor ? slot.actor.label : slot.name }}<span v-if="slot.lead"> (lead)</span><span v-if="!slot.required"> (optional)</span></div>
+                            <div class="strut_note" :title="slot.actor ? slot.actor.skeleton : slot.description">{{ slot.actor ? slot.name + ' · ' + (slot.actor.model || slot.actor.skeleton) : (slot.description || (slot.skeleton ? 'on ' + slot.skeleton : 'nobody yet')) }}</div>
                         </div>
                         <template v-if="slot.actor">
                             <i class="material-icons strut_button" title="Show or hide" @click="toggle(slot.actor)">{{ slot.actor.visible ? 'visibility' : 'visibility_off' }}</i>
@@ -185,7 +185,7 @@ export function createScenePanel(handlers: ScenePanelHandlers): void {
                     </div>
                     <div v-for="row in overview.others" :key="row.role" class="strut_row" :class="{hidden_actor: !row.visible}">
                         <div class="strut_text">
-                            <div class="strut_title">{{ row.role }}</div>
+                            <div class="strut_title">{{ row.label }}</div>
                             <div class="strut_note" :title="row.skeleton">{{ row.model || row.skeleton }}</div>
                         </div>
                         <i class="material-icons strut_button" title="Show or hide" @click="toggle(row)">{{ row.visible ? 'visibility' : 'visibility_off' }}</i>

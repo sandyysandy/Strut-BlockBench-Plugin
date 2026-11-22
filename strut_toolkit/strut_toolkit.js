@@ -19597,6 +19597,33 @@ async function loadPresets(folders) {
 
 /***/ }),
 
+/***/ "./ts/stage/prettyName.ts":
+/*!********************************!*\
+  !*** ./ts/stage/prettyName.ts ***!
+  \********************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   prettyName: () => (/* binding */ prettyName)
+/* harmony export */ });
+/**
+ * A name for people from the name of an actor's group: the {@code @} left off, words split at underscores, dashes, dots and where a lower case letter meets a capital,
+ * and each word started with a capital ({@code @snow_fox} and {@code @SnowFox} are both {@code Snow Fox}). Capitals already there are kept ({@code NPC} stays)
+ */
+function prettyName(label) {
+    const words = label
+        .replace(/^@+/, '')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .split(/[\s_\-./]+/)
+        .filter(word => word !== '');
+    return words.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+
+/***/ }),
+
 /***/ "./ts/stage/scenePanel.ts":
 /*!********************************!*\
   !*** ./ts/stage/scenePanel.ts ***!
@@ -19753,8 +19780,8 @@ function createScenePanel(handlers) {
                     <h4>Characters</h4>
                     <div v-for="slot in overview.slots" :key="slot.id" class="strut_row" :class="{empty: !slot.actor, hidden_actor: slot.actor && !slot.actor.visible}">
                         <div class="strut_text">
-                            <div class="strut_title">{{ slot.name }}<span v-if="slot.lead"> (lead)</span><span v-if="!slot.required"> (optional)</span></div>
-                            <div class="strut_note" :title="slot.actor ? slot.actor.skeleton : slot.description">{{ slot.actor ? slot.actor.model || slot.actor.skeleton : (slot.description || (slot.skeleton ? 'on ' + slot.skeleton : 'nobody yet')) }}</div>
+                            <div class="strut_title">{{ slot.actor ? slot.actor.label : slot.name }}<span v-if="slot.lead"> (lead)</span><span v-if="!slot.required"> (optional)</span></div>
+                            <div class="strut_note" :title="slot.actor ? slot.actor.skeleton : slot.description">{{ slot.actor ? slot.name + ' · ' + (slot.actor.model || slot.actor.skeleton) : (slot.description || (slot.skeleton ? 'on ' + slot.skeleton : 'nobody yet')) }}</div>
                         </div>
                         <template v-if="slot.actor">
                             <i class="material-icons strut_button" title="Show or hide" @click="toggle(slot.actor)">{{ slot.actor.visible ? 'visibility' : 'visibility_off' }}</i>
@@ -19766,7 +19793,7 @@ function createScenePanel(handlers) {
                     </div>
                     <div v-for="row in overview.others" :key="row.role" class="strut_row" :class="{hidden_actor: !row.visible}">
                         <div class="strut_text">
-                            <div class="strut_title">{{ row.role }}</div>
+                            <div class="strut_title">{{ row.label }}</div>
                             <div class="strut_note" :title="row.skeleton">{{ row.model || row.skeleton }}</div>
                         </div>
                         <i class="material-icons strut_button" title="Show or hide" @click="toggle(row)">{{ row.visible ? 'visibility' : 'visibility_off' }}</i>
@@ -20522,16 +20549,18 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   unlockGeometry: () => (/* binding */ unlockGeometry),
 /* harmony export */   writeMeta: () => (/* binding */ writeMeta)
 /* harmony export */ });
-/* harmony import */ var _binary_animationMapping__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../binary/animationMapping */ "./ts/binary/animationMapping.ts");
+/* harmony import */ var _binary_animationMapping__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../binary/animationMapping */ "./ts/binary/animationMapping.ts");
 /* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../binary/skeletonId */ "./ts/binary/skeletonId.ts");
 /* harmony import */ var _binary_writer__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../binary/writer */ "./ts/binary/writer.ts");
 /* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../constants */ "./ts/constants.ts");
 /* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
 /* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../strutCodec */ "./ts/strutCodec.ts");
-/* harmony import */ var _stageExport__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./stageExport */ "./ts/stage/stageExport.ts");
-/* harmony import */ var _stageFormat__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./stageFormat */ "./ts/stage/stageFormat.ts");
-/* harmony import */ var _sceneTemplate__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./sceneTemplate */ "./ts/stage/sceneTemplate.ts");
+/* harmony import */ var _prettyName__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./prettyName */ "./ts/stage/prettyName.ts");
+/* harmony import */ var _stageExport__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./stageExport */ "./ts/stage/stageExport.ts");
+/* harmony import */ var _stageFormat__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./stageFormat */ "./ts/stage/stageFormat.ts");
+/* harmony import */ var _sceneTemplate__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./sceneTemplate */ "./ts/stage/sceneTemplate.ts");
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
 
 
 
@@ -20760,6 +20789,7 @@ function actorRows() {
         var _a, _b, _c, _d, _e, _f;
         return ({
             role,
+            label: (0,_prettyName__WEBPACK_IMPORTED_MODULE_5__.prettyName)(String(group.name)) || role,
             skeleton: (_b = (_a = meta === null || meta === void 0 ? void 0 : meta.actors[role]) === null || _a === void 0 ? void 0 : _a.skeleton) !== null && _b !== void 0 ? _b : '',
             model: (_d = (_c = meta === null || meta === void 0 ? void 0 : meta.actors[role]) === null || _c === void 0 ? void 0 : _c.model) !== null && _d !== void 0 ? _d : '',
             visible: group.visibility !== false,
@@ -20844,7 +20874,7 @@ function readStage() {
     const animations = ((_c = Project.animations) !== null && _c !== void 0 ? _c : []).map(animation => {
         var _a, _b, _c;
         // what a clip is comes from the kind of scene when it has one (its name says), and from what was typed for it when not
-        const known = meta.template ? (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_5__.identify)(meta.template, meta.scene, animation.name) : null;
+        const known = meta.template ? (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_6__.identify)(meta.template, meta.scene, animation.name) : null;
         const tags = Object.assign(Object.assign({}, (known ? { phase: known.phase, variant: known.variant, side: known.side } : {})), ((_a = meta.animations[animation.name]) !== null && _a !== void 0 ? _a : {}));
         const tracks = {};
         const strings = new _binary_writer__WEBPACK_IMPORTED_MODULE_4__.StringTable();
@@ -20856,15 +20886,15 @@ function readStage() {
             first = false;
             tracks[role] = Object.assign({ channels: clip.channels, events }, (((_c = tags.shifts) === null || _c === void 0 ? void 0 : _c[role]) ? { shift: tags.shifts[role] } : {}));
         }
-        return Object.assign(Object.assign(Object.assign(Object.assign({ name: animation.name, duration: animation.length || 0, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_6__.loopModeFromLive)(animation.loop) }, (tags.phase ? { phase: tags.phase } : {})), (tags.variant ? { variant: tags.variant } : {})), (tags.side ? { side: tags.side } : {})), { tracks });
+        return Object.assign(Object.assign(Object.assign(Object.assign({ name: animation.name, duration: animation.length || 0, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_7__.loopModeFromLive)(animation.loop) }, (tags.phase ? { phase: tags.phase } : {})), (tags.variant ? { variant: tags.variant } : {})), (tags.side ? { side: tags.side } : {})), { tracks });
     });
-    const stage = Object.assign(Object.assign({}, (0,_stageFormat__WEBPACK_IMPORTED_MODULE_7__.newStage)(meta.scene, meta.namespace)), { actors, animations });
+    const stage = Object.assign(Object.assign({}, (0,_stageFormat__WEBPACK_IMPORTED_MODULE_8__.newStage)(meta.scene, meta.namespace)), { actors, animations });
     if (stage.scene === '')
         problems.push({ severity: 'error', message: 'the scene has no name' });
     if (stage.namespace === '')
         problems.push({ severity: 'error', message: 'the scene has no namespace' });
     if (meta.template)
-        problems.push(...(0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_5__.checkAgainstTemplate)(meta.template, stage));
+        problems.push(...(0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_6__.checkAgainstTemplate)(meta.template, stage));
     return { stage, problems };
 }
 /** The files of the workspace as exported, with every problem found reading the project and exporting it */
@@ -20872,7 +20902,7 @@ function exportWorkspaceFiles(options = {}) {
     const read = readStage();
     if (!read.stage || read.problems.some(problem => problem.severity === 'error'))
         return { files: [], problems: read.problems };
-    const exported = (0,_stageExport__WEBPACK_IMPORTED_MODULE_8__.exportStage)(read.stage, options);
+    const exported = (0,_stageExport__WEBPACK_IMPORTED_MODULE_9__.exportStage)(read.stage, options);
     return { files: exported.files, problems: [...read.problems, ...exported.problems] };
 }
 /** A light reading of the scene for the panel: no keys are read, so it can be asked for often */
@@ -20882,7 +20912,7 @@ function sceneOverview() {
     if (!meta)
         return null;
     const rows = actorRows();
-    const animations = ((_a = Project.animations) !== null && _a !== void 0 ? _a : []).map(animation => ({ name: String(animation.name), duration: Number(animation.length) || 0, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_6__.loopModeFromLive)(animation.loop) }));
+    const animations = ((_a = Project.animations) !== null && _a !== void 0 ? _a : []).map(animation => ({ name: String(animation.name), duration: Number(animation.length) || 0, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_7__.loopModeFromLive)(animation.loop) }));
     const template = (_b = meta.template) !== null && _b !== void 0 ? _b : null;
     const slots = ((_c = template === null || template === void 0 ? void 0 : template.roles) !== null && _c !== void 0 ? _c : []).map(role => {
         var _a;
@@ -20891,7 +20921,7 @@ function sceneOverview() {
             actor: (_a = rows.find(row => row.role === role.id)) !== null && _a !== void 0 ? _a : null,
         });
     });
-    const phases = template ? (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_5__.phaseStatus)(template, meta.scene, animations).map((status) => ({
+    const phases = template ? (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_6__.phaseStatus)(template, meta.scene, animations).map((status) => ({
         id: status.phase.id, name: status.phase.name, description: status.phase.description, required: status.phase.required, loop: status.phase.loop,
         sides: status.phase.sides, maxVariants: status.phase.variants.max, clips: status.clips, missing: status.missing,
     })) : [];
@@ -20909,7 +20939,7 @@ function sceneOverview() {
 /** The first variant of a phase, for a side, whose clip is not taken yet */
 function nextVariant(template, scene, phase, side, taken) {
     let variant = 1;
-    while (taken.has((0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_5__.clipName)(template, scene, phase.id, variant, side)))
+    while (taken.has((0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_6__.clipName)(template, scene, phase.id, variant, side)))
         variant++;
     return variant;
 }
@@ -20929,9 +20959,9 @@ function addClipForPhase(phaseId, side = '') {
     const variant = nextVariant(template, meta.scene, phase, side, taken);
     if (variant > phase.variants.max)
         return null;
-    const name = (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_5__.clipName)(template, meta.scene, phase.id, variant, side);
+    const name = (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_6__.clipName)(template, meta.scene, phase.id, variant, side);
     const length = phase.seconds.min > 0 ? phase.seconds.min : phase.seconds.max > 0 ? Math.min(2, phase.seconds.max) : 2;
-    const animation = new Animation({ name, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_6__.loopModeToLive)((0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_5__.loopOf)(phase.loop)), length }).add();
+    const animation = new Animation({ name, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_7__.loopModeToLive)((0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_6__.loopOf)(phase.loop)), length }).add();
     animation.select();
     return name;
 }

@@ -6,6 +6,7 @@ import { StringTable } from '../binary/writer';
 import { PROPERTY_STAGE } from '../constants';
 import { addChannelsToAnimation, buildClip, buildEvents } from '../strutAnimationCodec';
 import { buildProjectFromModel } from '../strutCodec';
+import { prettyName } from './prettyName';
 import { exportStage, ExportedFile, ExportOptions } from './stageExport';
 import { newStage, Problem, Stage, StageActor, StageAnimation, StageRoot, StageTrack } from './stageFormat';
 import { checkAgainstTemplate, clipName, identify, loopOf, phaseStatus, PhaseStatus, SceneTemplate, TemplatePhase } from './sceneTemplate';
@@ -314,6 +315,8 @@ export function setActorVisible(role: string, visible: boolean): void {
 /** What the Actors panel shows */
 export interface ActorRow {
     readonly role: string;
+    /** The name of the actor's group, made readable: what the person calls the actor */
+    readonly label: string;
     readonly skeleton: string;
     readonly model: string;
     readonly visible: boolean;
@@ -326,6 +329,7 @@ export function actorRows(): ActorRow[] {
 
     return [...actorGroups()].map(([role, group]) => ({
         role,
+        label: prettyName(String(group.name)) || role,
         skeleton: meta?.actors[role]?.skeleton ?? '',
         model: meta?.actors[role]?.model ?? '',
         visible: group.visibility !== false,
