@@ -160,10 +160,19 @@ describe('exporting a workspace', () => {
         expect(layout).toEqual({
             roles: {
                 host: { clipSet: 'scenes/tango/host', skeleton: 'mymod:creature_a', compatible: ['mymod:creature_b'] },
-                male: { clipSet: 'scenes/tango/male', skeleton: 'mymod:human', required: false, camera: 'eye', lead: true },
+                male: { clipSet: 'scenes/tango/male', skeleton: 'mymod:human', required: false },
             },
             clips: { 'animation.tango.slow': { length: 30, loop: 'loop' } },
         });
+    });
+
+    test('the mod\'s settings are written into the same layout, and left out when there are none', () => {
+        const layoutOf = (given: Stage): any => JSON.parse(exportStage(given).files.find(f => f.path.endsWith('.strutscene'))!.text!);
+        const settings = { type: 'on_bed', requires_affection: 6, tags: ['bold'] };
+
+        expect(layoutOf({ ...stage(), settings }).settings).toEqual(settings);
+        expect('settings' in layoutOf(stage())).toBe(false);
+        expect('settings' in layoutOf({ ...stage(), settings: {} })).toBe(false);
     });
 
     test('a clips tags are written to the layout as authored', () => {
@@ -179,6 +188,14 @@ describe('exporting a workspace', () => {
         expect(files[0].path).toBe('assets/mymod/strut/animations/scenes/tango/host/characters/special.strutanim');
         // still made for its skeleton, which the file names
         expect(decodeAnimation(files[0].bytes!, 'host').skeletonId).toBe('mymod:creature_a');
+    });
+
+    test('an actor with no keys in any clip gets no file, so the clips the pack has for it are not replaced by empty ones', () => {
+        const base = stage();
+        const result = exportStage({ ...base, animations: base.animations.map(animation => ({ ...animation, tracks: { ...animation.tracks, host: { channels: [], events: [] } } })) });
+
+        expect(result.files.map(f => f.path)).toEqual(['assets/mymod/strut/animations/scenes/tango/male/skeletons/human.strutanim', 'assets/mymod/strut/scenes/tango.strutscene']);
+        expect(result.problems.some(p => p.severity === 'warning' && p.message.includes('host has no keys in any clip'))).toBe(true);
     });
 
     test('an error stops the export and no file is written', () => {

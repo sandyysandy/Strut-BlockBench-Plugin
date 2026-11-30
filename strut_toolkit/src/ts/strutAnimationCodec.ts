@@ -411,7 +411,7 @@ function keyframeOptionsFromRawKey(key: RawKey, channel: string): any {
     return options;
 }
 
-function buildEffectsFromEvents(animation: any, events: readonly RawEvent[]): void {
+export function buildEffectsFromEvents(animation: any, events: readonly RawEvent[]): void {
     if (events.length === 0)
         return;
 

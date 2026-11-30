@@ -6703,7 +6703,7 @@ createToken('GTE0PRE', '^\\s*>=\\s*0\.0\.0-0\\s*$')
 /***/ ((module) => {
 
 "use strict";
-module.exports = /*#__PURE__*/JSON.parse('{"name":"strut_toolkit","version":"1.2.0","private":true,"description":"Strut Toolkit","main":"index.js","scripts":{"prebuild":"npm run test","build":"npm run build:only","build:only":"webpack && npm run update_manifest","update_manifest":"node scripts/updateManifest.mjs","start":"webpack --watch --mode=development","lint":"eslint .","lint:fix":"eslint --fix .","tsc":"tsc --noEmit","pretest":"npm run lint && npm run tsc","test":"npm run test:only","test:only":"jest"},"author":"Eliot Lash, Tslat, Gecko, McHorse","license":"MIT","blockbenchConfig":{"title":"Strut Toolkit","author":"sandyymandy; based on work by Eliot Lash, Tslat, Gecko, McHorse","icon":"icon.png","description":"Blockbench tools for Strut: export and import .strutmodel and .strutanim, meshes and armatures, controller-based animation with easings, Molang and event markers, and the Strut Physics tab.","has_changelog":true,"min_version":"5.1.0","variant":"both","website":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","repository":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","bug_tracker":"https://github.com/sandyymandy/Strut-BlockBench-Plugin/issues"},"sideEffects":["./index.js"],"devDependencies":{"@types/jest":"^29.5.4","@types/lodash":"^4.14.197","@typescript-eslint/eslint-plugin":"^6.5.0","@typescript-eslint/parser":"^6.5.0","blockbench-types":"^5.1.0","css-loader":"^6.7.1","eol":"0.9.1","eslint":"^7.7.0","indent-string":"^5.0.0","jest":"^29.6.4","to-string-loader":"^1.2.0","ts-jest":"^29.1.1","ts-loader":"^9.4.4","tsx":"^4.23.15","typescript":"^5.9.3","webpack":"^5.88.2","webpack-cli":"^5.1.4"},"dependencies":{"lodash":"^4.17.21","semver":"7.3.2"}}');
+module.exports = /*#__PURE__*/JSON.parse('{"name":"strut_toolkit","version":"1.3.0","private":true,"description":"Strut Toolkit","main":"index.js","scripts":{"prebuild":"npm run test","build":"npm run build:only","build:only":"webpack && npm run update_manifest","update_manifest":"node scripts/updateManifest.mjs","start":"webpack --watch --mode=development","lint":"eslint .","lint:fix":"eslint --fix .","tsc":"tsc --noEmit","pretest":"npm run lint && npm run tsc","test":"npm run test:only","test:only":"jest"},"author":"Eliot Lash, Tslat, Gecko, McHorse","license":"MIT","blockbenchConfig":{"title":"Strut Toolkit","author":"sandyymandy; based on work by Eliot Lash, Tslat, Gecko, McHorse","icon":"icon.png","description":"Blockbench tools for Strut: export and import .strutmodel and .strutanim, meshes and armatures, controller-based animation with easings, Molang and event markers, and the Strut Physics tab.","has_changelog":true,"min_version":"5.1.0","variant":"both","website":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","repository":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","bug_tracker":"https://github.com/sandyymandy/Strut-BlockBench-Plugin/issues"},"sideEffects":["./index.js"],"devDependencies":{"@types/jest":"^29.5.4","@types/lodash":"^4.14.197","@typescript-eslint/eslint-plugin":"^6.5.0","@typescript-eslint/parser":"^6.5.0","blockbench-types":"^5.1.0","css-loader":"^6.7.1","eol":"0.9.1","eslint":"^7.7.0","indent-string":"^5.0.0","jest":"^29.6.4","to-string-loader":"^1.2.0","ts-jest":"^29.1.1","ts-loader":"^9.4.4","tsx":"^4.23.15","typescript":"^5.9.3","webpack":"^5.88.2","webpack-cli":"^5.1.4"},"dependencies":{"lodash":"^4.17.21","semver":"7.3.2"}}');
 
 /***/ }),
 
@@ -9549,6 +9549,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   LEGACY_PROPERTY_FILEPATH_CACHE: () => (/* binding */ LEGACY_PROPERTY_FILEPATH_CACHE),
 /* harmony export */   LEGACY_PROPERTY_MODEL_TYPE: () => (/* binding */ LEGACY_PROPERTY_MODEL_TYPE),
 /* harmony export */   LEGACY_PROPERTY_MODID: () => (/* binding */ LEGACY_PROPERTY_MODID),
+/* harmony export */   PROPERTY_BED: () => (/* binding */ PROPERTY_BED),
 /* harmony export */   PROPERTY_FILEPATH_CACHE: () => (/* binding */ PROPERTY_FILEPATH_CACHE),
 /* harmony export */   PROPERTY_MODEL_TYPE: () => (/* binding */ PROPERTY_MODEL_TYPE),
 /* harmony export */   PROPERTY_MODID: () => (/* binding */ PROPERTY_MODID),
@@ -9604,6 +9605,8 @@ const PROPERTY_PHYSICS = 'strut_physics';
 /** The model's skeleton id (such as mymod:creature_a): the rig it is built on, written into the model and into the animation files made for it */
 /** The workspace's own data (the scene, the actors' skeletons and roles, the animations' tags) as JSON: what Blockbench has nowhere else to keep */
 const PROPERTY_STAGE = 'strut_stage';
+/** The bed reference's settings (whether it is shown, what for, which bed) as JSON: kept with the project, never exported */
+const PROPERTY_BED = 'strut_bed';
 const PROPERTY_SKELETON_ID = 'strut_skeleton_id';
 /**
  * The wire keys {@link PROPERTY_MODID}, {@link PROPERTY_MODEL_TYPE} and
@@ -19597,6 +19600,563 @@ async function loadPresets(folders) {
 
 /***/ }),
 
+/***/ "./ts/stage/bedModel.ts":
+/*!******************************!*\
+  !*** ./ts/stage/bedModel.ts ***!
+  \******************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   BED_BONES: () => (/* binding */ BED_BONES)
+/* harmony export */ });
+/**
+ * The game's bed (the bed a game mod ships: assets/<mod>/strut/models/blocks/<bed>.strutmodel), reduced to what a reference needs: each bone with its pivot, its
+ * rotation and its parent, and each cube with its corners, pivot and rotation, all in pixels (16 to a block) in the bed's own frame: the middle of the foot block is the origin, the head
+ * end is toward -Z, and y 0 is the bottom of the block. The bone names the game shows by kind of bed are `singleBed`, `doubleBedL` and `doubleBedR`
+ * <p>
+ * Generated from the model file, so the reference is the real shape and not a drawing of it. The textures are left out: a reference is drawn in plain colours
+ */
+const BED_BONES = [{ name: "root", parent: -1, pivot: [0.1571, 5.7857, -18.7143], rotation: [0.0, 0.0, 0.0], cubes: [] }, { name: "singleBed", parent: 0, pivot: [0.1571, 5.7857, -18.7143], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.0, 3.0, -23.0], to: [8.0, 8.5, 7.1], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 3.0, -24.025], to: [8.025, 13.0, -23.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.1, 2.0, 7.1], to: [8.15, 4.0, 8.3], origin: [0.025, 3.0, 7.7], rotation: [0.0, 0.0, -180.0] }, { from: [-8.0, 3.0, 7.1], to: [8.025, 7.0, 7.65], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.1, 6.0, 7.1], to: [8.15, 8.0, 8.3], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "Anchor", parent: 1, pivot: [0.0, 8.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [] }, { name: "pillow", parent: 1, pivot: [0.0375, 9.35, -21.4875], rotation: [7.5, 0.0, 0.0], cubes: [{ from: [-7.0, 6.4065, -22.8181], to: [7.0, 10.0565, -16.3431], origin: [0.425, 9.35, -21.4875], rotation: [3.75, 0.0, 0.0] }] }, { name: "sheets", parent: 1, pivot: [0.0, 1.5, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.5, 4.0, -16.25], to: [8.5, 9.0, 7.3], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [8.5, 4.0, -16.25], to: [8.75, 9.0, 7.3], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.75, 4.0, -16.25], to: [-8.5, 9.0, 7.3], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "support", parent: 1, pivot: [0.0, 3.0, -16.0], rotation: [0.0, 0.0, 0.0], cubes: [] }, { name: "legs", parent: 1, pivot: [0.1571, 5.7857, -13.7143], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [5.0, 0.0, 4.975], to: [8.0, 3.0, 7.975], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [5.0, 0.0, -24.0], to: [8.0, 3.0, -21.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 0.0, -24.0], to: [-5.0, 3.0, -21.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 0.0, 4.875], to: [-5.0, 3.0, 7.875], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "doubleBedL", parent: 0, pivot: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.35, 6.225, 7.2], to: [8.05, 8.225, 8.4], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.2, 2.0, 7.0], to: [8.225, 4.0, 8.4], origin: [-0.075, 3.0, 7.8], rotation: [0.0, 0.0, -180.0] }, { from: [-8.05, 3.0, 7.3], to: [8.05, 7.0, 8.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "headRestL", parent: 7, pivot: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.0, 12.0, -23.95], to: [8.0, 14.0, -22.75], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 12.0, -23.956], to: [7.4, 14.0, -22.755], origin: [-8.1, 14.0, -23.7], rotation: [0.0, 0.0, 35.0] }] }, { name: "bone3", parent: 8, pivot: [7.95, 12.0, -23.7], rotation: [0.0, 0.0, -5.5], cubes: [{ from: [7.95, 12.0, -23.9565], to: [16.95, 14.0, -22.6565], origin: [7.95, 12.0, -23.7], rotation: [0.0, 0.0, 44.5] }, { from: [10.9674, 18.9347, -23.94], to: [12.9674, 24.6347, -22.66], origin: [12.9674, 19.7347, -23.3], rotation: [0.0, 0.0, 37.0] }, { from: [7.0524, 22.713, -23.954], to: [9.0524, 26.193, -22.654], origin: [9.0274, 22.813, -23.3], rotation: [0.0, 0.0, 123.5] }, { from: [5.6743, 16.8086, -23.526], to: [12.0993, 17.8086, -23.048], origin: [9.6493, 17.3086, -23.2995], rotation: [0.0, 0.0, -84.5] }] }, { name: "legsL", parent: 7, pivot: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.0, 0.0, -24.0], to: [-5.0, 3.0, -21.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 0.0, 5.0], to: [-5.0, 3.0, 8.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "sheetsL", parent: 7, pivot: [0.0, 8.7, 8.8], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.75, 4.0, -16.25], to: [-8.5, 9.0, 7.5], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.5, 4.0, -16.25], to: [8.0, 9.0, 7.5], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "bedBaseL", parent: 7, pivot: [0.1571, 5.7857, -18.7143], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.0, 3.0, -22.9], to: [8.0, 8.5, 7.4], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 3.0, -24.025], to: [8.025, 12.0, -22.9], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "pillowL", parent: 12, pivot: [0.0375, 9.35, -21.4875], rotation: [7.5, 0.0, 0.0], cubes: [{ from: [-4.5, 6.4065, -22.8181], to: [8.5, 10.0565, -16.3431], origin: [0.425, 9.35, -21.4875], rotation: [3.75, 0.0, 0.0] }] }, { name: "doubleBedR", parent: 0, pivot: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [] }, { name: "headrestR", parent: 14, pivot: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.0, 6.225, 7.2], to: [8.375, 8.225, 8.4], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.15, 2.0, 7.0], to: [8.25, 4.0, 8.4], origin: [0.125, 3.0, 7.8], rotation: [0.0, 0.0, -180.0] }, { from: [-7.4, 12.0, -23.964], to: [8.0, 14.0, -22.763], origin: [8.1, 14.0, -23.725], rotation: [0.0, 0.0, -35.0] }, { from: [-8.0, 12.0, -23.95], to: [8.0, 14.0, -22.75], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "bone2", parent: 15, pivot: [-7.95, 12.0, -23.7], rotation: [0.0, 0.0, 5.5], cubes: [{ from: [-16.95, 12.0, -23.951], to: [-7.95, 14.0, -22.648], origin: [-7.95, 12.0, -23.7], rotation: [0.0, 0.0, -44.5] }, { from: [-12.0436, 15.9902, -23.526], to: [-3.7436, 16.9902, -23.048], origin: [-7.5436, 16.4902, -23.2995], rotation: [0.0, 0.0, -95.25] }, { from: [-12.9674, 18.9347, -23.94], to: [-10.9674, 24.6347, -22.66], origin: [-12.9674, 19.7347, -23.3], rotation: [0.0, 0.0, -37.0] }, { from: [-9.0524, 22.713, -23.9542], to: [-7.0524, 26.193, -22.6572], origin: [-9.0274, 22.813, -23.3], rotation: [0.0, 0.0, -123.5] }, { from: [-15.5636, 15.9967, -23.526], to: [-9.4886, 16.9967, -23.048], origin: [-10.4587, 15.8673, -23.2995], rotation: [0.0, 0.0, -97.0] }] }, { name: "legsR", parent: 14, pivot: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [5.0, 0.0, 4.95], to: [8.0, 3.0, 7.95], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [5.0, 0.0, -24.0], to: [8.0, 3.0, -21.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "sheetsR", parent: 14, pivot: [0.0, 8.7, 8.8], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [8.5, 4.0, -16.25], to: [8.75, 9.0, 7.5], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 4.0, -16.25], to: [8.5, 9.0, 7.5], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "bedBaseR", parent: 14, pivot: [0.1571, 5.7857, -18.7143], rotation: [0.0, 0.0, 0.0], cubes: [{ from: [-8.0, 3.0, -22.9], to: [8.0, 8.5, 7.4], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 3.0, 7.225], to: [8.025, 7.0, 8.0], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }, { from: [-8.0, 3.0, -24.025], to: [8.025, 12.0, -22.9], origin: [0.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0] }] }, { name: "pillowR", parent: 19, pivot: [-1.4625, 9.35, -21.4875], rotation: [7.5, 0.0, 0.0], cubes: [{ from: [-8.5, 6.4065, -22.8181], to: [4.5, 10.0565, -16.3431], origin: [-1.075, 9.35, -21.4875], rotation: [3.75, 0.0, 0.0] }] }];
+
+
+/***/ }),
+
+/***/ "./ts/stage/bedPlacement.ts":
+/*!**********************************!*\
+  !*** ./ts/stage/bedPlacement.ts ***!
+  \**********************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   DEFAULT_BED: () => (/* binding */ DEFAULT_BED),
+/* harmony export */   applyDirection: () => (/* binding */ applyDirection),
+/* harmony export */   applyPoint: () => (/* binding */ applyPoint),
+/* harmony export */   inverseRigid: () => (/* binding */ inverseRigid),
+/* harmony export */   mobSlide: () => (/* binding */ mobSlide),
+/* harmony export */   multiply: () => (/* binding */ multiply),
+/* harmony export */   placeBed: () => (/* binding */ placeBed),
+/* harmony export */   rotationY: () => (/* binding */ rotationY),
+/* harmony export */   rotationZ: () => (/* binding */ rotationZ),
+/* harmony export */   translation: () => (/* binding */ translation)
+/* harmony export */ });
+/**
+ * Where the game's bed is, in the frame of the character being animated. Pure maths (no Blockbench): {@link placeBed} answers with one 4x4 matrix for each piece of bed to draw, from the
+ * bed's own frame (see {@code bedModel.ts}: the middle of the foot block is the origin, the head end toward -Z, 16 pixels to a block) to the character's model frame, in pixels
+ * <p>
+ * Two things are placed, both as the game does it (the game mod's own code):
+ * <ul>
+ * <li>A scene on a bed ({@code Utils.getBedScenePositions}): the character's origin is the middle of the foot block moved {@code 1 - offset} blocks back toward the foot end, and
+ * she faces the way the bed points (toward its head, which is her -Z). A double bed's scene is on the line between the two beds, so the two halves are half a block either side
+ * <li>A girl asleep ({@code GirlEntity.sleep}): she is put in the middle of the head block (the left bed's, for a girl who needs a double), half a block above the block's bottom.
+ * What is drawn from there depends on who sleeps: a mob (a settler or wild girl) is drawn as a vanilla sleeper is, slid back along the bed by her eye height less a tenth and laid on
+ * her back (Strut's {@code StrutEntityRenderer.applyRotations}), so her clip is made standing; a morphed player is only turned to the bed ({@code StrutPlayerRenderer}, with the
+ * body's {@code sleepRotation} off) and her clip lies her down itself, at the height of a vanilla sleeper, 0.6875
+ * </ul>
+ */
+const DEFAULT_BED = { kind: 'single', use: 'scene', offset: 0, sleeper: 'mob', height: 1.8, side: 'left' };
+const PIXELS_PER_BLOCK = 16;
+function multiply(a, b) {
+    const out = new Array(16).fill(0);
+    for (let row = 0; row < 4; row++) {
+        for (let column = 0; column < 4; column++) {
+            let sum = 0;
+            for (let k = 0; k < 4; k++)
+                sum += a[row * 4 + k] * b[k * 4 + column];
+            out[row * 4 + column] = sum;
+        }
+    }
+    return out;
+}
+function translation(x, y, z) {
+    return [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
+}
+/** A turn about +Y by {@code degrees}, as Minecraft's {@code RotationAxis.POSITIVE_Y} does: x' = x cos + z sin, z' = -x sin + z cos */
+function rotationY(degrees) {
+    const a = degrees * Math.PI / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1];
+}
+/** A turn about +Z by {@code degrees}: x' = x cos - y sin, y' = x sin + y cos */
+function rotationZ(degrees) {
+    const a = degrees * Math.PI / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+}
+/** The inverse of a matrix that is only a turn and a move */
+function inverseRigid(m) {
+    const r = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]];
+    const t = [m[3], m[7], m[11]];
+    return [
+        r[0], r[1], r[2], -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]),
+        r[3], r[4], r[5], -(r[3] * t[0] + r[4] * t[1] + r[5] * t[2]),
+        r[6], r[7], r[8], -(r[6] * t[0] + r[7] * t[1] + r[8] * t[2]),
+        0, 0, 0, 1,
+    ];
+}
+function applyPoint(m, p) {
+    return [m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3], m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7], m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]];
+}
+function applyDirection(m, v) {
+    return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[4] * v[0] + m[5] * v[1] + m[6] * v[2], m[8] * v[0] + m[9] * v[1] + m[10] * v[2]];
+}
+/** A matrix with its move scaled from blocks to pixels */
+function inPixels(m) {
+    return [m[0], m[1], m[2], m[3] * PIXELS_PER_BLOCK, m[4], m[5], m[6], m[7] * PIXELS_PER_BLOCK, m[8], m[9], m[10], m[11] * PIXELS_PER_BLOCK, 0, 0, 0, 1];
+}
+/** How far a mob is slid back along the bed: her eye height (0.85 of her hitbox) less a tenth, as vanilla slides a sleeper */
+function mobSlide(height) {
+    return height * 0.85 - 0.1;
+}
+/**
+ * The pieces of bed to draw, each with the matrix that puts it where the game has it
+ * <p>
+ * The sleeping case is worked out with the bed facing south (+Z) and the character's pose stack written as the renderer writes it; the bed's own direction cancels, so the answer
+ * is the same for every direction
+ */
+function placeBed(settings) {
+    const double = settings.kind === 'double';
+    if (settings.use === 'scene') {
+        // she faces -Z, the way the bed points; its foot block's middle is 1 - offset blocks in front of her
+        const forward = -(1 - settings.offset);
+        return double
+            ? [{ bone: 'doubleBedL', matrix: inPixels(translation(-0.5, 0, forward)) }, { bone: 'doubleBedR', matrix: inPixels(translation(0.5, 0, forward)) }]
+            : [{ bone: 'singleBed', matrix: inPixels(translation(0, 0, forward)) }];
+    }
+    const mob = settings.sleeper === 'mob';
+    // the height of her origin above the bottom of the bed block
+    const above = mob ? 0.5 : 0.6875;
+    const slide = mob ? mobSlide(settings.height) : 0;
+    // the character, in the world: moved back along the bed (south is +Z, so back is -Z), then turned to the bed and laid down (a mob), or only turned to face it (a player)
+    const character = mob
+        ? multiply(multiply(multiply(translation(0, 0, -slide), rotationY(90)), rotationZ(90)), rotationY(270))
+        : rotationY(180);
+    const toCharacter = inverseRigid(inPixels(character));
+    // a bed's frame in the world around the character: its head toward +Z (turned half way round from the -Z it is made with), its foot block's middle one block behind the head block
+    const bed = (x) => multiply(inPixels(translation(x, -above, -1)), inPixels(rotationY(180)));
+    const piece = (bone, x) => ({ bone, matrix: multiply(toCharacter, bed(x)) });
+    if (!double)
+        return [piece('singleBed', 0)];
+    // she lies in one half; the other is a block to the side (the right of a bed facing south is -X)
+    return settings.side === 'left'
+        ? [piece('doubleBedL', 0), piece('doubleBedR', -1)]
+        : [piece('doubleBedR', 0), piece('doubleBedL', 1)];
+}
+
+
+/***/ }),
+
+/***/ "./ts/stage/bedReference.ts":
+/*!**********************************!*\
+  !*** ./ts/stage/bedReference.ts ***!
+  \**********************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   createBedMenuItems: () => (/* binding */ createBedMenuItems),
+/* harmony export */   currentBed: () => (/* binding */ currentBed),
+/* harmony export */   loadBedReference: () => (/* binding */ loadBedReference),
+/* harmony export */   readBed: () => (/* binding */ readBed),
+/* harmony export */   syncBed: () => (/* binding */ syncBed),
+/* harmony export */   unloadBedReference: () => (/* binding */ unloadBedReference),
+/* harmony export */   writeBed: () => (/* binding */ writeBed)
+/* harmony export */ });
+/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../constants */ "./ts/constants.ts");
+/* harmony import */ var _bedModel__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./bedModel */ "./ts/stage/bedModel.ts");
+/* harmony import */ var _bedPlacement__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./bedPlacement */ "./ts/stage/bedPlacement.ts");
+/* harmony import */ var _stageProject__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./stageProject */ "./ts/stage/stageProject.ts");
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+
+
+
+const DEFAULT_STATE = Object.assign(Object.assign({}, _bedPlacement__WEBPACK_IMPORTED_MODULE_0__.DEFAULT_BED), { on: false, opacity: 0.6 });
+const GROUP_NAME = 'strut_bed_reference';
+const COLOURS = { frame: 0x7a5530, mattress: 0xd8c8a0, sheets: 0xb03030, pillow: 0xf2f2f2 };
+// ===============================================================
+// What is saved with the project
+// ===============================================================
+function clamp(value, low, high) {
+    return Math.min(high, Math.max(low, value));
+}
+function number(value, fallback) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+/** The bed settings of the open project, as it saved them, completed with the defaults */
+function readBed() {
+    var _a, _b;
+    let saved = {};
+    try {
+        const text = String((_b = (_a = globalThis.Project) === null || _a === void 0 ? void 0 : _a[_constants__WEBPACK_IMPORTED_MODULE_1__.PROPERTY_BED]) !== null && _b !== void 0 ? _b : '');
+        saved = text === '' ? {} : JSON.parse(text);
+    }
+    catch (_c) {
+        saved = {};
+    }
+    const kind = saved.kind === 'double' ? 'double' : 'single';
+    const use = saved.use === 'sleep' ? 'sleep' : saved.use === 'scene' ? 'scene' : DEFAULT_STATE.use;
+    const sleeper = saved.sleeper === 'player' ? 'player' : 'mob';
+    const side = saved.side === 'right' ? 'right' : 'left';
+    return {
+        on: saved.on === true,
+        kind,
+        use,
+        sleeper,
+        side,
+        offset: number(saved.offset, 0),
+        height: clamp(number(saved.height, DEFAULT_STATE.height), 0.3, 4),
+        opacity: clamp(number(saved.opacity, DEFAULT_STATE.opacity), 0.15, 1),
+    };
+}
+function writeBed(state) {
+    if (globalThis.Project)
+        globalThis.Project[_constants__WEBPACK_IMPORTED_MODULE_1__.PROPERTY_BED] = JSON.stringify(state);
+}
+/** Whether the open project is a scene, and what it says about its bed */
+function sceneSettings() {
+    var _a, _b;
+    if (((_a = globalThis.Format) === null || _a === void 0 ? void 0 : _a.id) !== _constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_WORKSPACE_ID)
+        return null;
+    const settings = (_b = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.readMeta)()) === null || _b === void 0 ? void 0 : _b.settings;
+    return { kind: typeof (settings === null || settings === void 0 ? void 0 : settings.type) === 'string' ? settings.type : '', offset: number(settings === null || settings === void 0 ? void 0 : settings.bed_alignment_offset, 0) };
+}
+/** What to show now: in a scene the offset is the scene's own (and a scene made for a bed starts on a scene's bed) */
+function currentBed() {
+    var _a, _b, _c, _d;
+    const state = readBed();
+    const scene = sceneSettings();
+    if (scene) {
+        state.offset = scene.offset;
+        // a scene that has not been given a choice yet is a scene on a bed
+        if (String((_b = (_a = globalThis.Project) === null || _a === void 0 ? void 0 : _a[_constants__WEBPACK_IMPORTED_MODULE_1__.PROPERTY_BED]) !== null && _b !== void 0 ? _b : '') === '')
+            state.use = 'scene';
+    }
+    else if (String((_d = (_c = globalThis.Project) === null || _c === void 0 ? void 0 : _c[_constants__WEBPACK_IMPORTED_MODULE_1__.PROPERTY_BED]) !== null && _d !== void 0 ? _d : '') === '') {
+        // a single model's animations are the everyday ones: the bed is there for the sleeping clip
+        state.use = 'sleep';
+    }
+    return state;
+}
+/** A change from the panel: the offset goes to the scene's settings, the rest to the project */
+function save(state) {
+    var _a;
+    if (sceneSettings()) {
+        const meta = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.metaOrNew)('', '');
+        const settings = Object.assign({}, ((_a = meta.settings) !== null && _a !== void 0 ? _a : {}));
+        if (state.offset === 0)
+            delete settings.bed_alignment_offset;
+        else
+            settings.bed_alignment_offset = Math.round(state.offset * 1000) / 1000;
+        meta.settings = settings;
+        (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.writeMeta)(meta);
+    }
+    writeBed(state);
+}
+// ===============================================================
+// The bed in the viewport
+// ===============================================================
+let root = null;
+let templates = null;
+let materials = [];
+let shown = '';
+let timer = null;
+function colourOf(chain, cube) {
+    const name = chain.toLowerCase();
+    if (name.includes('sheets'))
+        return COLOURS.sheets;
+    if (name.includes('pillow'))
+        return COLOURS.pillow;
+    if (name.includes('legs') || name.includes('headrest') || name.includes('bone') || name.includes('support'))
+        return COLOURS.frame;
+    // the bed itself: the first cube of each is the base, the rest its boards
+    return cube === 0 ? COLOURS.mattress : COLOURS.frame;
+}
+/** One bone of the bed, and everything under it, as a three.js group */
+function buildBone(bones, index, parentPivot, chain) {
+    const THREE_ = globalThis.THREE;
+    const bone = bones[index];
+    const group = new THREE_.Group();
+    const path = `${chain}/${bone.name}`;
+    group.name = bone.name;
+    group.position.set(bone.pivot[0] - parentPivot[0], bone.pivot[1] - parentPivot[1], bone.pivot[2] - parentPivot[2]);
+    group.rotation.order = 'ZYX';
+    group.rotation.set(bone.rotation[0] * Math.PI / 180, bone.rotation[1] * Math.PI / 180, bone.rotation[2] * Math.PI / 180);
+    bone.cubes.forEach((cube, i) => {
+        const size = [cube.to[0] - cube.from[0], cube.to[1] - cube.from[1], cube.to[2] - cube.from[2]];
+        const geometry = new THREE_.BoxGeometry(size[0], size[1], size[2]);
+        geometry.translate((cube.from[0] + cube.to[0]) / 2 - cube.origin[0], (cube.from[1] + cube.to[1]) / 2 - cube.origin[1], (cube.from[2] + cube.to[2]) / 2 - cube.origin[2]);
+        const material = new THREE_.MeshBasicMaterial({ color: colourOf(path, i), transparent: true, opacity: 0.6 });
+        const edges = new THREE_.LineSegments(new THREE_.EdgesGeometry(geometry), new THREE_.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.6 }));
+        const piece = new THREE_.Group();
+        materials.push(material, edges.material);
+        piece.position.set(cube.origin[0] - bone.pivot[0], cube.origin[1] - bone.pivot[1], cube.origin[2] - bone.pivot[2]);
+        piece.rotation.order = 'ZYX';
+        piece.rotation.set(cube.rotation[0] * Math.PI / 180, cube.rotation[1] * Math.PI / 180, cube.rotation[2] * Math.PI / 180);
+        piece.add(new THREE_.Mesh(geometry, material), edges);
+        group.add(piece);
+    });
+    bones.forEach((child, childIndex) => {
+        if (child.parent === index)
+            group.add(buildBone(bones, childIndex, bone.pivot, path));
+    });
+    return group;
+}
+function ensureTemplates() {
+    if (templates)
+        return templates;
+    templates = new Map();
+    materials = [];
+    for (const name of ['singleBed', 'doubleBedL', 'doubleBedR']) {
+        const index = _bedModel__WEBPACK_IMPORTED_MODULE_3__.BED_BONES.findIndex(bone => bone.name === name);
+        if (index >= 0)
+            templates.set(name, buildBone(_bedModel__WEBPACK_IMPORTED_MODULE_3__.BED_BONES, index, [0, 0, 0], ''));
+    }
+    return templates;
+}
+function redraw() {
+    var _a, _b, _c, _d, _e;
+    const G = globalThis;
+    try {
+        for (const preview of (_b = (_a = G.Preview) === null || _a === void 0 ? void 0 : _a.all) !== null && _b !== void 0 ? _b : [])
+            (_c = preview.render) === null || _c === void 0 ? void 0 : _c.call(preview);
+    }
+    catch (_f) {
+        // the next frame shows it
+    }
+    (_e = (_d = G.Canvas) === null || _d === void 0 ? void 0 : _d.updateView) === null || _e === void 0 ? void 0 : _e.call(_d, { elements: [], element_aspects: {} });
+}
+function removeBed() {
+    var _a, _b;
+    if (root) {
+        (_b = (_a = globalThis.Canvas) === null || _a === void 0 ? void 0 : _a.scene) === null || _b === void 0 ? void 0 : _b.remove(root);
+        root = null;
+    }
+    shown = '';
+    redraw();
+}
+/** Puts the bed in the viewport as the open project's settings say, or takes it away */
+function syncBed() {
+    var _a, _b;
+    const G = globalThis;
+    const format = (_a = G.Format) === null || _a === void 0 ? void 0 : _a.id;
+    if (!((_b = G.Canvas) === null || _b === void 0 ? void 0 : _b.scene) || !G.THREE || (format !== _constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_MODEL_ID && format !== _constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_WORKSPACE_ID) || !G.Project) {
+        if (root)
+            removeBed();
+        return;
+    }
+    const state = currentBed();
+    if (!state.on) {
+        if (root)
+            removeBed();
+        return;
+    }
+    const key = JSON.stringify(state);
+    if (root && key === shown && root.parent)
+        return;
+    const made = ensureTemplates();
+    if (!root) {
+        root = new G.THREE.Group();
+        root.name = GROUP_NAME;
+    }
+    root.clear();
+    for (const piece of (0,_bedPlacement__WEBPACK_IMPORTED_MODULE_0__.placeBed)(state)) {
+        const template = made.get(piece.bone);
+        if (!template)
+            continue;
+        const wrapper = new G.THREE.Group();
+        wrapper.matrixAutoUpdate = false;
+        // eslint-disable-next-line prefer-spread
+        wrapper.matrix.set.apply(wrapper.matrix, piece.matrix);
+        wrapper.add(template.clone(true));
+        root.add(wrapper);
+    }
+    for (const material of materials)
+        material.opacity = material.type === 'LineBasicMaterial' ? Math.min(1, state.opacity + 0.15) : state.opacity;
+    for (const material of materials)
+        material.depthWrite = state.opacity >= 1 || material.type === 'LineBasicMaterial' ? material.depthWrite : false;
+    if (!root.parent)
+        G.Canvas.scene.add(root);
+    shown = key;
+    redraw();
+}
+// ===============================================================
+// The panel
+// ===============================================================
+let panel = null;
+let styles = null;
+const CSS = `
+    .strut_bed { padding: 8px 10px; }
+    .strut_bed label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+    .strut_bed .strut_bed_row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    .strut_bed .strut_bed_row > span:first-child { min-width: 82px; color: var(--color-subtle_text); }
+    .strut_bed select, .strut_bed input[type=number] { flex: 1; min-width: 0; }
+    .strut_bed .strut_bed_note { margin: 8px 0 0 0; padding: 6px 8px; border-left: 3px solid var(--color-accent, #3a7bd5); background: var(--color-back); color: var(--color-subtle_text); font-size: 0.88em; line-height: 1.35; }
+    .strut_bed .strut_bed_head { font-weight: bold; margin-bottom: 4px; }
+    .strut_bed .strut_bed_seg { display: flex; border: 1px solid var(--color-border); border-radius: 3px; overflow: hidden; flex: 1; }
+    .strut_bed .strut_bed_seg span { flex: 1; text-align: center; padding: 3px 6px; cursor: pointer; background: var(--color-button); }
+    .strut_bed .strut_bed_seg span.on { background: var(--color-accent, #3a7bd5); color: var(--color-light, #fff); }
+`;
+function noteFor(state, inScene) {
+    if (state.use === 'scene') {
+        return `The bed is where the game puts it for a scene on a bed: the middle of its foot block ${(1 - state.offset).toFixed(2)} blocks in front of the character's origin`
+            + (state.kind === 'double' ? ', and the scene is on the line between the two beds' : '')
+            + `. ${inScene ? 'The offset is this scene\'s bed_alignment_offset, saved with the scene.' : 'In a scene this is the scene\'s bed_alignment_offset: set it in the scene\'s settings in the Pack Creator.'}`;
+    }
+    if (state.sleeper === 'mob')
+        return `A settler or wild girl is slid back ${(0,_bedPlacement__WEBPACK_IMPORTED_MODULE_0__.mobSlide)(state.height).toFixed(2)} blocks along the bed and laid on her back by the game, so her clip is made standing: the bed is drawn behind her back, with its head end up. A morphed player is not laid down by the game.`;
+    return 'A morphed player is only turned to the bed: her clip has to lie her down itself. The bed is drawn where it is when she is put in its head block, 0.6875 blocks above its bottom.';
+}
+function createPanel() {
+    const Panel_ = globalThis.Panel;
+    if (!Panel_ || panel)
+        return;
+    styles = Blockbench.addCSS(CSS);
+    panel = new Panel_('strut_bed', {
+        name: 'Bed',
+        icon: 'single_bed',
+        growable: true,
+        resizable: true,
+        condition: { formats: [_constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_MODEL_ID, _constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_WORKSPACE_ID], modes: ['edit', 'animate'] },
+        default_position: { slot: 'right_bar', float_position: [0, 0], float_size: [300, 380], height: 380 },
+        component: {
+            data() {
+                return { s: currentBed(), inScene: sceneSettings() !== null };
+            },
+            created() {
+                // the project can change under the panel: another project, or the scene's settings
+                this.timer = setInterval(() => this.pull(), 600);
+            },
+            beforeDestroy() {
+                clearInterval(this.timer);
+            },
+            watch: {
+                s: {
+                    deep: true,
+                    handler() {
+                        this.push();
+                    },
+                },
+            },
+            computed: {
+                note() {
+                    return noteFor(this.s, this.inScene);
+                },
+            },
+            methods: {
+                pull() {
+                    const next = currentBed();
+                    this.inScene = sceneSettings() !== null;
+                    if (JSON.stringify(next) !== JSON.stringify(this.s))
+                        this.s = next;
+                },
+                push() {
+                    const state = Object.assign(Object.assign({}, this.s), { offset: number(Number(this.s.offset), 0), height: clamp(number(Number(this.s.height), 1.8), 0.3, 4), opacity: clamp(number(Number(this.s.opacity), 0.6), 0.15, 1) });
+                    if (JSON.stringify(state) === JSON.stringify(currentBed()))
+                        return;
+                    save(state);
+                    syncBed();
+                },
+                set(key, value) {
+                    this.s = Object.assign(Object.assign({}, this.s), { [key]: value });
+                },
+            },
+            template: `
+                <div class="strut_bed">
+                    <label><input type="checkbox" :checked="s.on" @change="set('on', $event.target.checked)"> <span class="strut_bed_head">Show the game's bed</span></label>
+                    <template v-if="s.on">
+                        <div class="strut_bed_row"><span>For</span>
+                            <div class="strut_bed_seg">
+                                <span :class="{on: s.use === 'scene'}" @click="set('use', 'scene')">A scene on a bed</span>
+                                <span :class="{on: s.use === 'sleep'}" @click="set('use', 'sleep')">Sleeping</span>
+                            </div>
+                        </div>
+                        <div class="strut_bed_row"><span>Bed</span>
+                            <div class="strut_bed_seg">
+                                <span :class="{on: s.kind === 'single'}" @click="set('kind', 'single')">Single</span>
+                                <span :class="{on: s.kind === 'double'}" @click="set('kind', 'double')">Double</span>
+                            </div>
+                        </div>
+                        <div class="strut_bed_row" v-if="s.use === 'scene'"><span>Bed offset</span><input type="number" step="0.05" :value="s.offset" @change="set('offset', Number($event.target.value))"><span>blocks</span></div>
+                        <template v-if="s.use === 'sleep'">
+                            <div class="strut_bed_row"><span>Who sleeps</span>
+                                <select :value="s.sleeper" @change="set('sleeper', $event.target.value)">
+                                    <option value="mob">A settler or wild girl</option>
+                                    <option value="player">A morphed player</option>
+                                </select>
+                            </div>
+                            <div class="strut_bed_row" v-if="s.sleeper === 'mob'"><span>Her height</span><input type="number" step="0.05" min="0.3" max="4" :value="s.height" @change="set('height', Number($event.target.value))"><span>blocks</span></div>
+                            <div class="strut_bed_row" v-if="s.kind === 'double'"><span>Lies in</span>
+                                <div class="strut_bed_seg">
+                                    <span :class="{on: s.side === 'left'}" @click="set('side', 'left')">The left half</span>
+                                    <span :class="{on: s.side === 'right'}" @click="set('side', 'right')">The right half</span>
+                                </div>
+                            </div>
+                        </template>
+                        <div class="strut_bed_row"><span>Opacity</span><input type="range" min="0.15" max="1" step="0.05" :value="s.opacity" @input="set('opacity', Number($event.target.value))"></div>
+                        <div class="strut_bed_note">{{ note }}</div>
+                    </template>
+                    <div class="strut_bed_note" v-else>Shows the game's own bed in the viewport, where the game puts it, to make a scene on a bed or a sleeping clip against. It is only a reference: it is not part of the model and is not exported.</div>
+                </div>`,
+        },
+    });
+}
+function deletePanel() {
+    var _a, _b;
+    (_a = panel === null || panel === void 0 ? void 0 : panel.delete) === null || _a === void 0 ? void 0 : _a.call(panel);
+    panel = null;
+    (_b = styles === null || styles === void 0 ? void 0 : styles.delete) === null || _b === void 0 ? void 0 : _b.call(styles);
+    styles = null;
+}
+// ===============================================================
+// Loading
+// ===============================================================
+const onProject = () => syncBed();
+function loadBedReference() {
+    Blockbench.on('select_project', onProject);
+    Blockbench.on('load_project', onProject);
+    Blockbench.on('unselect_project', removeBed);
+    createPanel();
+    timer = setInterval(syncBed, 600);
+}
+function unloadBedReference() {
+    Blockbench.removeListener('select_project', onProject);
+    Blockbench.removeListener('load_project', onProject);
+    Blockbench.removeListener('unselect_project', removeBed);
+    if (timer)
+        clearInterval(timer);
+    timer = null;
+    removeBed();
+    deletePanel();
+}
+/** The action for the View menu: shows or hides the bed in the open project */
+function createBedMenuItems() {
+    return [{
+            action: new Action('strut_toggle_bed', {
+                name: 'Strut: Show or Hide the Game\'s Bed',
+                icon: 'single_bed',
+                description: 'Shows the game\'s bed in the viewport, where the game puts it for a scene on a bed or a sleeping clip, as a reference. Set what it is for in the Bed panel',
+                category: 'view',
+                condition: () => { var _a, _b; return ((_a = globalThis.Format) === null || _a === void 0 ? void 0 : _a.id) === _constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_MODEL_ID || ((_b = globalThis.Format) === null || _b === void 0 ? void 0 : _b.id) === _constants__WEBPACK_IMPORTED_MODULE_1__.STRUT_WORKSPACE_ID; },
+                click() {
+                    const state = currentBed();
+                    save(Object.assign(Object.assign({}, state), { on: !state.on }));
+                    syncBed();
+                },
+            }),
+            menuCategory: 'view',
+        }];
+}
+
+
+/***/ }),
+
 /***/ "./ts/stage/prettyName.ts":
 /*!********************************!*\
   !*** ./ts/stage/prettyName.ts ***!
@@ -20006,6 +20566,7 @@ function parseTemplate(entry, source, problems) {
         phases,
         freeClips: clips.freeClips !== false && phases.length === 0 || clips.freeClips === true,
         keyedRoles: (Array.isArray(rules.keyedRoles) ? rules.keyedRoles : []).map((each) => text(each)).filter((each) => roles.some(role => role.id === each)),
+        settings: entry.settings !== null && typeof entry.settings === 'object' && !Array.isArray(entry.settings) ? Object.assign({}, entry.settings) : {},
     };
 }
 // ===============================================================
@@ -20142,6 +20703,15 @@ function exportStage(stage, options = {}) {
         return { files: [], problems };
     const files = [];
     for (const actor of stage.actors) {
+        // an actor nobody animated has nothing to say: writing its file would replace the clips the pack already has for it (made before the scene editor, or in another project)
+        // with clips that hold nothing, and it would stand at rest in game
+        if (stage.animations.length > 0 && stage.animations.every(animation => {
+            const track = animation.tracks[actor.role];
+            return !track || track.channels.length === 0 && track.events.length === 0;
+        })) {
+            problems.push({ severity: 'warning', message: `${actor.role} has no keys in any clip, so its file was not written: the clips the pack already has for it are left as they are` });
+            continue;
+        }
         const clips = stage.animations.map(animation => clipFor(actor, animation, problems));
         files.push({ path: clipFilePath(stage, actor, (_b = options.characters) === null || _b === void 0 ? void 0 : _b[actor.role]), bytes: (0,_binary_animation__WEBPACK_IMPORTED_MODULE_1__.encodeAnimation)(animationFile(clips, actor.skeleton)) });
     }
@@ -20215,12 +20785,13 @@ const LAYOUT_LOOP = { PLAY_ONCE: 'once', LOOP: 'loop', HOLD_ON_LAST_FRAME: 'hold
 function layoutText(stage) {
     const roles = {};
     for (const actor of stage.actors) {
-        roles[actor.role] = Object.assign(Object.assign(Object.assign(Object.assign({ clipSet: `scenes/${stage.scene}/${actor.role}`, skeleton: actor.skeleton }, (actor.compatible && actor.compatible.length > 0 ? { compatible: actor.compatible } : {})), (actor.required === false ? { required: false } : {})), (actor.camera ? { camera: actor.camera } : {})), (actor.lead ? { lead: true } : {}));
+        roles[actor.role] = Object.assign(Object.assign({ clipSet: `scenes/${stage.scene}/${actor.role}`, skeleton: actor.skeleton }, (actor.compatible && actor.compatible.length > 0 ? { compatible: actor.compatible } : {})), (actor.required === false ? { required: false } : {}));
     }
     const clips = {};
     for (const animation of stage.animations)
         clips[animation.name] = Object.assign(Object.assign(Object.assign({ length: Math.round(animation.duration * TICKS_PER_SECOND), loop: LAYOUT_LOOP[animation.loop] }, (animation.phase ? { phase: animation.phase } : {})), (animation.variant ? { variant: animation.variant } : {})), (animation.side ? { side: animation.side } : {}));
-    return JSON.stringify({ roles, clips }, null, 2);
+    const settings = stage.settings && Object.keys(stage.settings).length > 0 ? { settings: stage.settings } : {};
+    return JSON.stringify(Object.assign({ roles, clips }, settings), null, 2);
 }
 
 
@@ -20592,7 +21163,7 @@ function readMeta() {
         return null;
     try {
         const meta = JSON.parse(text);
-        return Object.assign(Object.assign({ scene: (_b = meta.scene) !== null && _b !== void 0 ? _b : '', namespace: (_c = meta.namespace) !== null && _c !== void 0 ? _c : '' }, (meta.template ? { template: meta.template } : {})), { actors: (_d = meta.actors) !== null && _d !== void 0 ? _d : {}, animations: (_e = meta.animations) !== null && _e !== void 0 ? _e : {} });
+        return Object.assign(Object.assign(Object.assign({ scene: (_b = meta.scene) !== null && _b !== void 0 ? _b : '', namespace: (_c = meta.namespace) !== null && _c !== void 0 ? _c : '' }, (meta.template ? { template: meta.template } : {})), (meta.settings && typeof meta.settings === 'object' ? { settings: meta.settings } : {})), { actors: (_d = meta.actors) !== null && _d !== void 0 ? _d : {}, animations: (_e = meta.animations) !== null && _e !== void 0 ? _e : {} });
     }
     catch (_f) {
         console.warn('[Strut] The workspace data of this project is damaged and was ignored.');
@@ -20888,7 +21459,7 @@ function readStage() {
         }
         return Object.assign(Object.assign(Object.assign(Object.assign({ name: animation.name, duration: animation.length || 0, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_7__.loopModeFromLive)(animation.loop) }, (tags.phase ? { phase: tags.phase } : {})), (tags.variant ? { variant: tags.variant } : {})), (tags.side ? { side: tags.side } : {})), { tracks });
     });
-    const stage = Object.assign(Object.assign({}, (0,_stageFormat__WEBPACK_IMPORTED_MODULE_8__.newStage)(meta.scene, meta.namespace)), { actors, animations });
+    const stage = Object.assign(Object.assign(Object.assign({}, (0,_stageFormat__WEBPACK_IMPORTED_MODULE_8__.newStage)(meta.scene, meta.namespace)), { actors, animations }), (meta.settings && Object.keys(meta.settings).length > 0 ? { settings: meta.settings } : {}));
     if (stage.scene === '')
         problems.push({ severity: 'error', message: 'the scene has no name' });
     if (stage.namespace === '')
@@ -20992,7 +21563,9 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   checkWorkspace: () => (/* binding */ checkWorkspace),
 /* harmony export */   createStageMenuItems: () => (/* binding */ createStageMenuItems),
 /* harmony export */   editActorDialog: () => (/* binding */ editActorDialog),
+/* harmony export */   exportFiles: () => (/* binding */ exportFiles),
 /* harmony export */   exportWorkspace: () => (/* binding */ exportWorkspace),
+/* harmony export */   importScene: () => (/* binding */ importScene),
 /* harmony export */   loadStageUi: () => (/* binding */ loadStageUi),
 /* harmony export */   presetFoldersDialog: () => (/* binding */ presetFoldersDialog),
 /* harmony export */   startPracticeScene: () => (/* binding */ startPracticeScene),
@@ -21001,10 +21574,14 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   unloadStageUi: () => (/* binding */ unloadStageUi),
 /* harmony export */   workspaceSettingsDialog: () => (/* binding */ workspaceSettingsDialog)
 /* harmony export */ });
+/* harmony import */ var _binary_animation__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ../binary/animation */ "./ts/binary/animation.ts");
+/* harmony import */ var _binary_animationMapping__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ../binary/animationMapping */ "./ts/binary/animationMapping.ts");
 /* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../binary/skeletonId */ "./ts/binary/skeletonId.ts");
+/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ../strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
 /* harmony import */ var _binary_model__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../binary/model */ "./ts/binary/model.ts");
 /* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ../utils */ "./ts/utils.ts");
 /* harmony import */ var _stageProject__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./stageProject */ "./ts/stage/stageProject.ts");
+/* harmony import */ var _sceneTemplate__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./sceneTemplate */ "./ts/stage/sceneTemplate.ts");
 /* harmony import */ var _templateRegistry__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./templateRegistry */ "./ts/stage/templateRegistry.ts");
 /* harmony import */ var _textureMatch__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./textureMatch */ "./ts/stage/textureMatch.ts");
 /* harmony import */ var _workspaceFormat__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./workspaceFormat */ "./ts/stage/workspaceFormat.ts");
@@ -21013,6 +21590,10 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _timelineGrouping__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./timelineGrouping */ "./ts/stage/timelineGrouping.ts");
 /* harmony import */ var _actorPresets__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./actorPresets */ "./ts/stage/actorPresets.ts");
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+
+
+
 
 
 
@@ -21175,7 +21756,12 @@ function addPresetDialog(slot = null) {
         new Dialog({
             id: 'strut_add_preset',
             title: slot ? `Add ${slot.name} from a preset` : 'Add Character from a preset',
-            form: Object.assign(Object.assign(Object.assign(Object.assign({}, (problems.length > 0 ? { problems: { label: 'Left out', type: 'info', text: problems.join(' ') } } : {})), (fitting.length === 0 && wanted ? { none: { label: 'Note', type: 'info', text: `No preset is on the skeleton ${wanted.skeleton || 'this role asks for'}, so all are listed.` } } : {})), { preset: { label: 'Character', type: 'select', options: Object.fromEntries(offered.map((preset, index) => [String(index), `${preset.group}: ${preset.name}`])), value: '0' } }), (slot ? {} : { role: { label: 'Role', type: 'text', value: '', placeholder: 'the preset\'s own', description: 'The scene role this character is exported as; left empty it is the preset\'s role' } })),
+            form: Object.assign(Object.assign(Object.assign(Object.assign({}, (problems.length > 0 ? { problems: { label: 'Left out', type: 'info', text: problems.join(' ') } } : {})), (fitting.length === 0 && wanted ? { none: { label: 'Note', type: 'info', text: `No preset is on the skeleton ${wanted.skeleton || 'this role asks for'}, so all are listed.` } } : {})), { 
+                // when nothing fits the role, every preset is listed but none is picked for the person: the first of them would be a character of another skeleton
+                preset: {
+                    label: 'Character', type: 'select', value: fitting.length === 0 && wanted ? '-1' : '0',
+                    options: Object.assign(Object.assign({}, (fitting.length === 0 && wanted ? { '-1': 'Choose a character...' } : {})), Object.fromEntries(offered.map((preset, index) => [String(index), `${preset.group}: ${preset.name}`]))),
+                } }), (slot ? {} : { role: { label: 'Role', type: 'text', value: '', placeholder: 'the preset\'s own', description: 'The scene role this character is exported as; left empty it is the preset\'s role' } })),
             onConfirm(form) {
                 var _a;
                 const preset = offered[Number(form.preset)];
@@ -21353,12 +21939,38 @@ async function sceneSettings() {
     new Dialog({
         id: 'strut_scene_settings',
         title: meta.template || Object.keys(meta.actors).length > 0 ? 'Scene Settings' : 'New Strut Scene',
-        form: Object.assign(Object.assign({}, notes), { template: { label: 'Kind of scene', type: 'select', options: withKept, value: current || ((_a = meta.template) === null || _a === void 0 ? void 0 : _a.id) || 'strut:free', description: 'What roles it has and which clips it needs. The scene is checked against it, and the panel lists what is missing' }, scene: { label: 'Scene', type: 'text', value: meta.scene, placeholder: 'tango', description: 'The scene\'s name: it names the layout and the clip sets' }, namespace: { label: 'Namespace', type: 'text', value: meta.namespace, placeholder: 'my_modid', description: 'The namespace the scene layout is written under' } }),
+        form: Object.assign(Object.assign({}, notes), { template: { label: 'Kind of scene', type: 'select', options: withKept, value: current || ((_a = meta.template) === null || _a === void 0 ? void 0 : _a.id) || 'strut:free', description: 'What roles it has and which clips it needs. The scene is checked against it, and the panel lists what is missing' }, scene: { label: 'Scene', type: 'text', value: meta.scene, placeholder: 'tango', description: 'The scene\'s name: it names the layout and the clip sets' }, namespace: { label: 'Namespace', type: 'text', value: meta.namespace, placeholder: 'my_modid', description: 'The namespace the scene layout is written under' }, settings: {
+                label: 'Game settings', type: 'textarea', height: 140, value: meta.settings && Object.keys(meta.settings).length > 0 ? JSON.stringify(meta.settings, null, 2) : '',
+                placeholder: '{ "requires_affection": 6 }',
+                description: 'The mod\'s own data for the scene (JSON, left empty for none), written into the same layout file as "settings", so one file holds the scene. A kind of scene may start it filled',
+            } }),
         onConfirm(form) {
-            var _a, _b;
+            var _a, _b, _c, _d;
             const chosen = (_a = _templateRegistry__WEBPACK_IMPORTED_MODULE_5__.registry.get(String(form.template))) !== null && _a !== void 0 ? _a : (((_b = meta.template) === null || _b === void 0 ? void 0 : _b.id) === form.template ? meta.template : undefined);
-            if (chosen)
+            const typed = String((_c = form.settings) !== null && _c !== void 0 ? _c : '').trim();
+            let settings;
+            if (typed !== '') {
+                try {
+                    const parsed = JSON.parse(typed);
+                    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+                        throw new Error('it must be an object, { ... }');
+                    settings = parsed;
+                }
+                catch (error) {
+                    say('Game settings', `The game settings are not valid JSON: ${error.message}`);
+                    return false;
+                }
+            }
+            if (chosen) {
+                // a scene that has no settings yet starts with the ones its kind gives
+                if (settings === undefined && Object.keys((_d = meta.settings) !== null && _d !== void 0 ? _d : {}).length === 0 && Object.keys(chosen.settings).length > 0)
+                    settings = Object.assign({}, chosen.settings);
                 meta.template = chosen;
+            }
+            if (settings !== undefined)
+                meta.settings = settings;
+            else
+                delete meta.settings;
             meta.scene = String(form.scene).trim().toLowerCase().replace(/[^a-z0-9_/-]+/g, '_');
             meta.namespace = String(form.namespace).trim().toLowerCase();
             (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.writeMeta)(meta);
@@ -21511,6 +22123,8 @@ function loadStageUi() {
     Blockbench.on('select_project', animateOnly);
     Blockbench.on('load_project', animateOnly);
     (0,_templateRegistry__WEBPACK_IMPORTED_MODULE_5__.installApi)();
+    globalThis.StrutScenes.importScene = importScene;
+    globalThis.StrutScenes.exportFiles = exportFiles;
     (0,_timelineGrouping__WEBPACK_IMPORTED_MODULE_7__.loadTimelineGrouping)();
     void _templateRegistry__WEBPACK_IMPORTED_MODULE_5__.registry.refreshFolders(storage());
     (0,_scenePanel__WEBPACK_IMPORTED_MODULE_8__.createScenePanel)({
@@ -21626,6 +22240,145 @@ function createStageMenuItems() {
             menuCategory: 'file.export',
         },
     ];
+}
+function bytesOfBase64(text) {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++)
+        bytes[i] = raw.charCodeAt(i);
+    return bytes;
+}
+/**
+ * Opens a scene that was exported (or written by hand) as a scene in Strut Scenes: a new scene named and in the namespace of the layout, an actor for each role with its model and
+ * texture, and every clip of every role on the one timeline (the clips of the roles that share a name are one clip: each actor's keys). The phase, variant and side the layout
+ * gives a clip are kept with it, so exporting again writes them back
+ *
+ * @returns {@code ok}, or why it could not be done
+ */
+async function importScene(data) {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    try {
+        if (!data || typeof data.layout !== 'string' || !Array.isArray(data.actors) || data.actors.length === 0)
+            return { ok: false, problem: 'there is nothing to open: the scene needs a layout and at least one actor' };
+        let layout;
+        try {
+            layout = JSON.parse(data.layout);
+        }
+        catch (_j) {
+            return { ok: false, problem: 'the layout is not valid JSON' };
+        }
+        const namespace = (data.actors[0].skeleton.split(':')[0] || 'scene').replace(/[^a-z0-9_.-]/g, '');
+        _workspaceFormat__WEBPACK_IMPORTED_MODULE_6__.workspaceFormat.new();
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const dialog = Dialog.open;
+        if ((dialog === null || dialog === void 0 ? void 0 : dialog.id) === 'strut_scene_settings') {
+            dialog.setFormValues({ template: 'strut:free', scene: data.scene, namespace });
+            await dialog.confirm();
+            await new Promise(resolve => setTimeout(resolve, 600));
+        }
+        /* The scene's kind is made from its layout: the roles it has (not the free scene's Actor 1 to 3), so each actor fills a role of its own. */
+        const roles = Object.entries((_a = layout.roles) !== null && _a !== void 0 ? _a : {}).map(([id, each]) => ({
+            id,
+            name: id.charAt(0).toUpperCase() + id.slice(1),
+            skeleton: typeof (each === null || each === void 0 ? void 0 : each.skeleton) === 'string' ? each.skeleton : '',
+            compatible: Array.isArray(each === null || each === void 0 ? void 0 : each.compatible) ? each.compatible.map(String) : [],
+            required: (each === null || each === void 0 ? void 0 : each.required) !== false,
+            lead: (each === null || each === void 0 ? void 0 : each.lead) === true || id === 'host',
+            camera: typeof (each === null || each === void 0 ? void 0 : each.camera) === 'string' ? each.camera : '',
+        }));
+        const kind = (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_11__.parseTemplateList)([{ id: `import:${data.scene}`, name: data.scene, group: 'Opened', description: 'A scene opened from its layout', roles, clips: { naming: 'animation.{scene}.{phase}', freeClips: true } }], 'import').templates[0];
+        if (kind) {
+            const opened = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.metaOrNew)(data.scene, namespace);
+            opened.template = kind;
+            // the layout's settings are kept, so exporting the scene again writes them back
+            if (layout.settings !== null && typeof layout.settings === 'object' && !Array.isArray(layout.settings))
+                opened.settings = layout.settings;
+            (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.writeMeta)(opened);
+        }
+        const problems = [];
+        for (const actor of data.actors) {
+            const model = (0,_binary_model__WEBPACK_IMPORTED_MODULE_0__.decodeModel)(bytesOfBase64(actor.model.b64), actor.model.name);
+            const images = [];
+            if (actor.texture) {
+                const image = await (0,_actorPresets__WEBPACK_IMPORTED_MODULE_4__.readFile)(actor.texture, 'image');
+                if (image && typeof image.content === 'string')
+                    images.push({ name: actor.texture, content: await (0,_textureMatch__WEBPACK_IMPORTED_MODULE_1__.imageDataUrl)(image.content) });
+            }
+            const report = textureReport(model, images);
+            const section = (_b = model.extensions) === null || _b === void 0 ? void 0 : _b.get(_binary_skeletonId__WEBPACK_IMPORTED_MODULE_3__.SKELETON_SECTION);
+            const own = section ? (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_3__.decodeSkeletonId)(section) : null;
+            const role = (_d = (_c = layout.roles) === null || _c === void 0 ? void 0 : _c[actor.role]) !== null && _d !== void 0 ? _d : {};
+            (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.addActor)(actor.role, own !== null && own !== void 0 ? own : actor.skeleton, model, actor.name, Object.assign(Object.assign(Object.assign(Object.assign(Object.assign({}, (Array.isArray(role.compatible) && role.compatible.length > 0 ? { compatible: role.compatible.map(String) } : {})), (typeof role.camera === 'string' && role.camera !== '' ? { camera: role.camera } : {})), (role.required === true ? { required: true } : {})), (role.lead === true ? { lead: true } : {})), (typeof actor.character === 'string' && actor.character !== '' ? { character: actor.character } : {})), report.images);
+            if (report.note !== '')
+                problems.push(`${actor.name}: ${report.note}`);
+        }
+        const groups = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.actorGroups)();
+        const made = new Map();
+        for (const actor of data.actors) {
+            if (!actor.animation)
+                continue;
+            const group = groups.get(actor.role);
+            const raw = (0,_binary_animation__WEBPACK_IMPORTED_MODULE_12__.decodeAnimation)(bytesOfBase64(actor.animation.b64), actor.animation.name);
+            for (const clip of raw.clips) {
+                let animation = made.get(clip.name);
+                if (!animation) {
+                    animation = new Animation({ name: clip.name, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_13__.loopModeToLive)(clip.loop), length: clip.duration }).add();
+                    made.set(clip.name, animation);
+                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_14__.buildEffectsFromEvents)(animation, clip.events);
+                }
+                (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_14__.addChannelsToAnimation)(animation, clip, group);
+                (_e = animation.calculateSnappingFromKeyframes) === null || _e === void 0 ? void 0 : _e.call(animation);
+            }
+        }
+        /* What the layout says about each clip is kept with it. */
+        const meta = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.metaOrNew)(data.scene, namespace);
+        meta.scene = data.scene;
+        meta.namespace = namespace;
+        for (const [name, entry] of Object.entries((_f = layout.clips) !== null && _f !== void 0 ? _f : {})) {
+            if (!made.has(name))
+                problems.push(`the layout lists the clip ${name}, but no role's file has it`);
+            meta.animations[name] = Object.assign(Object.assign(Object.assign({}, (typeof entry.phase === 'string' ? { phase: entry.phase } : {})), (Number.isInteger(entry.variant) ? { variant: entry.variant } : {})), (typeof entry.side === 'string' ? { side: entry.side } : {}));
+        }
+        (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.writeMeta)(meta);
+        for (const name of made.keys()) {
+            if (!(name in ((_g = layout.clips) !== null && _g !== void 0 ? _g : {})))
+                problems.push(`the clip ${name} is in a role's file, but the layout does not list it`);
+        }
+        (_h = [...made.values()][0]) === null || _h === void 0 ? void 0 : _h.select();
+        if (problems.length > 0)
+            say('Scene opened', problems.join('\n'));
+        return { ok: true };
+    }
+    catch (error) {
+        return { ok: false, problem: error.message };
+    }
+}
+/**
+ * What an export would write, as plain data: each file's path from the root of the pack (such as {@code assets/mymod/strut/scenes/tango.strutscene}) with its text or its bytes in
+ * base64, and what the check found. A tool that has the pack's folder writes them where they belong (the Pack Creator saves a scene it opened back into the pack this way). The
+ * clips of an actor that came from a character's file go back into that file
+ */
+function exportFiles() {
+    var _a, _b;
+    const characters = {};
+    for (const [role, actor] of Object.entries((_b = (_a = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.readMeta)()) === null || _a === void 0 ? void 0 : _a.actors) !== null && _b !== void 0 ? _b : {})) {
+        if (actor.character)
+            characters[role] = actor.character;
+    }
+    const { files, problems } = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.exportWorkspaceFiles)({ characters });
+    return {
+        ok: files.length > 0,
+        files: files.map(file => {
+            var _a;
+            if (file.bytes === undefined)
+                return { path: file.path, text: (_a = file.text) !== null && _a !== void 0 ? _a : '' };
+            let binary = '';
+            for (let i = 0; i < file.bytes.length; i += 0x8000)
+                binary += String.fromCharCode(...file.bytes.subarray(i, i + 0x8000));
+            return { path: file.path, b64: btoa(binary) };
+        }),
+        problems: problems.map(problem => ({ severity: problem.severity, message: problem.message })),
+    };
 }
 
 
@@ -22183,6 +22936,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   addChannelsToAnimation: () => (/* binding */ addChannelsToAnimation),
 /* harmony export */   buildAnimationFile: () => (/* binding */ buildAnimationFile),
 /* harmony export */   buildClip: () => (/* binding */ buildClip),
+/* harmony export */   buildEffectsFromEvents: () => (/* binding */ buildEffectsFromEvents),
 /* harmony export */   buildEvents: () => (/* binding */ buildEvents),
 /* harmony export */   exportBinaryAnimations: () => (/* binding */ exportBinaryAnimations),
 /* harmony export */   importBinaryAnimations: () => (/* binding */ importBinaryAnimations)
@@ -24528,22 +25282,24 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default = /*#__PURE__*/__webpack_require__.n(semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1__);
 /* harmony import */ var _package_json__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../package.json */ "./package.json");
 /* harmony import */ var _animationUi__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./animationUi */ "./ts/animationUi.ts");
-/* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
-/* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./utils */ "./ts/utils.ts");
+/* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
+/* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./utils */ "./ts/utils.ts");
 /* harmony import */ var _keyframe__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./keyframe */ "./ts/keyframe.ts");
-/* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
-/* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./strutCodec */ "./ts/strutCodec.ts");
-/* harmony import */ var _armourUi__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./armourUi */ "./ts/armourUi.ts");
-/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
-/* harmony import */ var _strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./strutJsonAnimationCodec */ "./ts/strutJsonAnimationCodec.ts");
-/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
+/* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
+/* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./strutCodec */ "./ts/strutCodec.ts");
+/* harmony import */ var _armourUi__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./armourUi */ "./ts/armourUi.ts");
+/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
+/* harmony import */ var _strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./strutJsonAnimationCodec */ "./ts/strutJsonAnimationCodec.ts");
+/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
 /* harmony import */ var _events__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./events */ "./ts/events.ts");
-/* harmony import */ var _physicsUi__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./physicsUi */ "./ts/physicsUi.ts");
+/* harmony import */ var _physicsUi__WEBPACK_IMPORTED_MODULE_20__ = __webpack_require__(/*! ./physicsUi */ "./ts/physicsUi.ts");
 /* harmony import */ var _physicsTab__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physicsTab */ "./ts/physicsTab.ts");
 /* harmony import */ var _armaturePasteFix__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./armaturePasteFix */ "./ts/armaturePasteFix.ts");
 /* harmony import */ var _uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./uvBoxSelectFix */ "./ts/uvBoxSelectFix.ts");
 /* harmony import */ var _stage_stageUi__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./stage/stageUi */ "./ts/stage/stageUi.ts");
-/* harmony import */ var _tour_tourManager__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./tour/tourManager */ "./ts/tour/tourManager.ts");
+/* harmony import */ var _tour_tourManager__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./tour/tourManager */ "./ts/tour/tourManager.ts");
+/* harmony import */ var _stage_bedReference__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./stage/bedReference */ "./ts/stage/bedReference.ts");
+
 
 
 
@@ -24589,16 +25345,17 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             (0,_armaturePasteFix__WEBPACK_IMPORTED_MODULE_7__.loadArmaturePasteFix)();
             (0,_uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_8__.loadUvBoxSelectFix)();
             (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.loadStageUi)();
-            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_10__.loadTours)({ startPracticeScene: _stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.startPracticeScene });
+            (0,_stage_bedReference__WEBPACK_IMPORTED_MODULE_10__.loadBedReference)();
+            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.loadTours)({ startPracticeScene: _stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.startPracticeScene });
             // Fixes GeckoLib .animation.json import - live-verified that Blockbench's own "Import
             // Animations" panel button dispatches through AnimationCodec.getCodec(), which falls
             // back to Blockbench's generic, GeckoLib-unaware `bedrock` codec whenever a format (like
             // Strut, until now) has none of its own. See strutJsonAnimationCodec.ts's own top
             // comment for the full investigation
-            _codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec = (0,_strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_12__.createStrutJsonAnimationCodec)();
+            _codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec = (0,_strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_13__.createStrutJsonAnimationCodec)();
             pluginSettings = createPluginSettings();
-            pluginProperties = [...createPluginProperties(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_13__.createArmourProperties)()];
-            pluginMenuItems = [...createPluginMenuItems(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_13__.createArmourMenuItems)(), ...(0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.createStageMenuItems)(), ...(0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_10__.createTourMenuItems)()];
+            pluginProperties = [...createPluginProperties(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_14__.createArmourProperties)()];
+            pluginMenuItems = [...createPluginMenuItems(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_14__.createArmourMenuItems)(), ...(0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.createStageMenuItems)(), ...(0,_stage_bedReference__WEBPACK_IMPORTED_MODULE_10__.createBedMenuItems)(), ...(0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.createTourMenuItems)()];
             for (const menuItem of pluginMenuItems) {
                 MenuBar.addAction(menuItem.action, menuItem.menuCategory);
             }
@@ -24614,7 +25371,8 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             for (const menuItem of pluginMenuItems) {
                 menuItem.action.delete();
             }
-            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_10__.unloadTours)();
+            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.unloadTours)();
+            (0,_stage_bedReference__WEBPACK_IMPORTED_MODULE_10__.unloadBedReference)();
             (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.unloadStageUi)();
             (0,_uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_8__.unloadUvBoxSelectFix)();
             (0,_armaturePasteFix__WEBPACK_IMPORTED_MODULE_7__.unloadArmaturePasteFix)();
@@ -24622,12 +25380,12 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             (0,_keyframe__WEBPACK_IMPORTED_MODULE_5__.unloadKeyframeOverrides)();
             (0,_animationUi__WEBPACK_IMPORTED_MODULE_4__.unloadAnimationUI)();
             (0,_events__WEBPACK_IMPORTED_MODULE_3__.removeEventListeners)();
-            if (_codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec) {
-                delete AnimationCodec.codecs[_codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec.id];
-                _codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec = undefined;
+            if (_codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec) {
+                delete AnimationCodec.codecs[_codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec.id];
+                _codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec = undefined;
             }
-            _codec__WEBPACK_IMPORTED_MODULE_11__.format.delete();
-            delete Formats[_constants__WEBPACK_IMPORTED_MODULE_14__.LEGACY_MODEL_ID];
+            _codec__WEBPACK_IMPORTED_MODULE_12__.format.delete();
+            delete Formats[_constants__WEBPACK_IMPORTED_MODULE_15__.LEGACY_MODEL_ID];
             console.clear();
         },
     }));
@@ -24639,31 +25397,31 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
  */
 function createPluginSettings() {
     return [
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_AUTO_PARTICLE_TEXTURE, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_AUTO_PARTICLE_TEXTURE, {
             value: true,
             category: "export",
             name: "Auto-compute block/item particle texture",
             description: "Attempt to auto-compute the particle texture for a Strut block/item model if one isn't already specified when exporting the display settings json"
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.BAKE_IN_BEZIER_KEYFRAMES, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.BAKE_IN_BEZIER_KEYFRAMES, {
             value: false,
             category: "export",
             name: "Bake in bezier keyframes",
             description: "When true Blockbench makes a ton of linear keyframes to form the illusion of a bezier easing, rather than properly setting the easing to bezier."
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_ALWAYS_SHOW_DISPLAY, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_ALWAYS_SHOW_DISPLAY, {
             value: false,
             category: "edit",
             name: "Always show display tab",
             description: "Force the Display tab to always show, even when not an Item type model"
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_REMEMBER_EXPORT_LOCATIONS, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_REMEMBER_EXPORT_LOCATIONS, {
             value: true,
             category: "export",
             name: "Remember file export locations",
             description: "Remember where you export model/display/animation files to for re-use. Stores the file paths in the bbmodel project file."
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_DEFAULT_MODID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_DEFAULT_MODID, {
             // The below is absolutely disgusting, but I have no choice because this is a bug in Blockbench's API
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
             // @ts-ignore
@@ -24689,66 +25447,76 @@ function createPluginSettings() {
  */
 function createPluginProperties() {
     return [
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_MODID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_MODID, {
             label: "Mod ID",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             values: [],
-            merge_validation: _utils__WEBPACK_IMPORTED_MODULE_15__.isValidNamespace
+            merge_validation: _utils__WEBPACK_IMPORTED_MODULE_16__.isValidNamespace
         }), property => {
             property['placeholder'] = 'my_modid';
             property['description'] = 'The modid of the mod this model is for';
             property.getDefault = function () {
-                return String(settings[_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_DEFAULT_MODID].value);
+                return String(settings[_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_DEFAULT_MODID].value);
             };
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "enum", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_MODEL_TYPE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "enum", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_MODEL_TYPE, {
             label: "Model Type",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             exposed: false,
-            options: _constants__WEBPACK_IMPORTED_MODULE_14__.GeckoModelType,
-            values: Object.values(_constants__WEBPACK_IMPORTED_MODULE_14__.GeckoModelType)
+            options: _constants__WEBPACK_IMPORTED_MODULE_15__.GeckoModelType,
+            values: Object.values(_constants__WEBPACK_IMPORTED_MODULE_15__.GeckoModelType)
         }), property => {
             property['description'] = 'The type of Strut object this model is for. Leave as the default value if unsure';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_SKELETON_ID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_SKELETON_ID, {
             label: "Skeleton ID",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             values: [],
-            merge_validation: (id) => id === '' || (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_16__.isValidSkeletonId)(id)
+            merge_validation: (id) => id === '' || (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_17__.isValidSkeletonId)(id)
         }), property => {
             property['placeholder'] = 'my_modid:creature';
             property['description'] = 'The rig this model is built on. A scene only lets a model fill a role made for its skeleton ID, and animations exported from this project carry it. Leave empty if the model is not used in scenes';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_STAGE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_STAGE, {
             label: "Strut Workspace",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_WORKSPACE_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_WORKSPACE_ID]
             },
             exposed: false,
             values: []
         }), property => {
             property['description'] = 'The workspace data of the project as JSON (use the Workspace actions under Tools)';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_PHYSICS, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_BED, {
+            label: "Strut Bed Reference",
+            condition: {
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID, _constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_WORKSPACE_ID]
+            },
+            exposed: false,
+            values: []
+        }), property => {
+            property['description'] = 'Whether the bed of the game is shown as a reference in the viewport, and what for, as JSON (use the Bed panel)';
+        }),
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_PHYSICS, {
             label: "Strut Physics",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             exposed: false,
             values: []
         }), property => {
             property['description'] = 'The physics of the model as JSON (edit it under Tools, Strut Physics)';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "instance", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_FILEPATH_CACHE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "instance", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_FILEPATH_CACHE, {
             label: "Strut Filepath Cache",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             exposed: false,
             values: []
@@ -24773,9 +25541,9 @@ function createPluginMenuItems() {
                 icon: "save",
                 description: "Export your model geometry as a .strutmodel binary file for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_17__.exportBinaryModel)();
+                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_18__.exportBinaryModel)();
                 },
             }),
             menuCategory: 'file.export'
@@ -24786,9 +25554,9 @@ function createPluginMenuItems() {
                 icon: "shield",
                 description: "Select the bones (groups) that hold an armour piece in the outliner first, then pick its slot: exports only their geometry, on top of the bones above them, so it is worn by bone name.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_armourUi__WEBPACK_IMPORTED_MODULE_13__.exportSelectedSlot)();
+                    (0,_armourUi__WEBPACK_IMPORTED_MODULE_14__.exportSelectedSlot)();
                 },
             }),
             menuCategory: 'file.export'
@@ -24802,7 +25570,7 @@ function createPluginMenuItems() {
                 description: "Open a .strutmodel binary file as a new Strut project.",
                 category: "file",
                 click: function () {
-                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_17__.importBinaryModel)();
+                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_18__.importBinaryModel)();
                 },
             }),
             menuCategory: 'file.import'
@@ -24813,8 +25581,8 @@ function createPluginMenuItems() {
                 icon: "icon-bb_interface",
                 description: "Export your item/block display settings for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)() && (0,_utils__WEBPACK_IMPORTED_MODULE_15__.hasModelDisplaySettings)(),
-                click: _codec__WEBPACK_IMPORTED_MODULE_11__.buildDisplaySettingsJson,
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)() && (0,_utils__WEBPACK_IMPORTED_MODULE_16__.hasModelDisplaySettings)(),
+                click: _codec__WEBPACK_IMPORTED_MODULE_12__.buildDisplaySettingsJson,
             }),
             menuCategory: 'file.export'
         },
@@ -24837,9 +25605,9 @@ function createPluginMenuItems() {
                 icon: "save",
                 description: "Export your model animations as a .strutanim binary file for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)() && !(0,_utils__WEBPACK_IMPORTED_MODULE_15__.isEmpty)(AnimationItem.all),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)() && !(0,_utils__WEBPACK_IMPORTED_MODULE_16__.isEmpty)(AnimationItem.all),
                 click: function () {
-                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_18__.exportBinaryAnimations)();
+                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_19__.exportBinaryAnimations)();
                 },
             }),
             menuCategory: 'file.export'
@@ -24850,9 +25618,9 @@ function createPluginMenuItems() {
                 icon: "waves",
                 description: "Edit the model's physics as JSON, check it and preview the response curves. The Physics tab is the visual way.",
                 category: "edit",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_physicsUi__WEBPACK_IMPORTED_MODULE_19__.openPhysicsDialog)();
+                    (0,_physicsUi__WEBPACK_IMPORTED_MODULE_20__.openPhysicsDialog)();
                 },
             }),
             menuCategory: 'tools'
@@ -24865,9 +25633,9 @@ function createPluginMenuItems() {
                 icon: "movie",
                 description: "Import a .strutanim binary file's animations into the current project.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_18__.importBinaryAnimations)();
+                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_19__.importBinaryAnimations)();
                 },
             }),
             menuCategory: 'file.import'

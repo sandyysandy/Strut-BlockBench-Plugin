@@ -31,6 +31,8 @@ export interface StageMeta {
     namespace: string;
     /** What kind of scene this is: the whole template, kept with the scene so it opens without the plugin that registered it */
     template?: SceneTemplate;
+    /** The mod's own data for the scene, written to the layout as {@code "settings"} */
+    settings?: Record<string, unknown>;
     actors: Record<string, ActorMeta>;
     animations: Record<string, AnimationMeta>;
 }
@@ -48,6 +50,8 @@ export interface ActorMeta {
     textures?: string[];
     /** The uuid of the actor's group, so renaming the group (a label) does not make another actor of it */
     group?: string;
+    /** The character (a model id such as mymod:ava) whose own file this actor's clips go into, instead of the skeleton's: set when a scene was opened from a character's file */
+    character?: string;
 }
 
 export interface AnimationMeta {
@@ -71,7 +75,7 @@ export function readMeta(): StageMeta | null {
     try {
         const meta = JSON.parse(text);
 
-        return { scene: meta.scene ?? '', namespace: meta.namespace ?? '', ...(meta.template ? { template: meta.template } : {}), actors: meta.actors ?? {}, animations: meta.animations ?? {} };
+        return { scene: meta.scene ?? '', namespace: meta.namespace ?? '', ...(meta.template ? { template: meta.template } : {}), ...(meta.settings && typeof meta.settings === 'object' ? { settings: meta.settings } : {}), actors: meta.actors ?? {}, animations: meta.animations ?? {} };
     }
     catch {
         console.warn('[Strut] The workspace data of this project is damaged and was ignored.');
@@ -478,7 +482,7 @@ export function readStage(): ReadStage {
         };
     });
 
-    const stage: Stage = { ...newStage(meta.scene, meta.namespace), actors, animations };
+    const stage: Stage = { ...newStage(meta.scene, meta.namespace), actors, animations, ...(meta.settings && Object.keys(meta.settings).length > 0 ? { settings: meta.settings } : {}) };
 
     if (stage.scene === '')
         problems.push({ severity: 'error', message: 'the scene has no name' });

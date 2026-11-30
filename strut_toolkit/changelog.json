@@ -1,4 +1,32 @@
 {
+  "1.3.0": {
+    "title": "1.3.0 (Opening a scene)",
+    "author": "sandyymandy",
+    "categories": [
+      {
+        "title": "Strut Scenes",
+        "list": [
+          "A scene can carry its mod's own data in the same file: Scene Settings has a Game settings box (JSON), written into the layout as \"settings\", opened again by importScene, and a kind of scene can start it filled (\"settings\" in the template). A mod keeps what a scene requires and costs in the one .strutscene instead of a second file beside it",
+          "Adding a character to a role no preset fits no longer picks the first preset in the list (another skeleton's character); the dialog starts on \"Choose a character...\"",
+          "StrutScenes.importScene opens an exported scene as a scene: its layout and every role's model, texture and clips. It starts a scene named for the layout, adds a character for each role, puts every clip of every role on the one timeline (a clip two roles share is one clip, with each character's keys) and keeps the phase, variant and side the layout gives each clip, so exporting again writes them back. The Pack Creator's Edit in Blockbench on a scene layout uses it (see docs/STRUT_SCENES_API.md)",
+          "StrutScenes.exportFiles gives what an export would write as plain data (paths from the root of the pack, text or base64 bytes, and the problems), for a tool that has the pack's folder and writes the files itself. A character opened with a character id is exported into that character's own file, so a scene opened from a pack saves back into the files it came from",
+                "A scene opened from a layout has the roles of that layout (host, male) and not the free scene's Actor 1 to 3 beside them",
+          "Scene kinds: a phase can say \"loop\": \"any\" (the loop mode is not checked, new clips loop), a slow clip's sides can be optional (\"sidesOptional\": one plain clip or the sided ones) and \"sidesRequired\" says which sides a sided variant must have",
+          "A character's name in the Scene panel follows its group's name, made readable (@white_dog is White Dog), and the slot it fills is shown beside its model",
+          "A scene keeps its textures: images are stored as image data, not as the file path the desktop gives, and scenes saved with a path are repaired when opened",
+          "Renaming a character's group renames its label only: the character is found by the group's id, keeps its slot, and a free character's role follows the new name"
+        ]
+      },
+      {
+        "title": "Bed reference",
+        "list": [
+          "The game's bed can be shown in the viewport as a reference (the Bed panel, or View, Strut: Show or Hide the Game's Bed), in a Strut model and in Strut Scenes. It is drawn where the game puts it, from the game's own code and model, so a scene on a bed or a sleeping clip can be made against the real thing and the character put where she has to be. It is only a reference: it is not part of the model, not exported and not in any file but the project's own settings for it",
+          "A scene on a bed: the bed's foot block is 1 minus the scene's bed offset blocks in front of the character, as the game places it. In Strut Scenes the offset is the scene's own bed_alignment_offset, read from the scene's settings and written back to them, so the exported layout carries the offset that was looked at. A double bed is drawn as its two halves with the scene on the line between them",
+          "Sleeping: a settler or wild girl is slid back along the bed by her eye height less a tenth and laid on her back by the game, so her clip is made standing and the bed is drawn behind her back (her height can be set); a morphed player is only turned to the bed, her clip lies her down itself, and the bed is drawn 0.6875 blocks below her. A single or a double bed (and which half she lies in) can be chosen, and the bed's opacity"
+        ]
+      }
+    ]
+  },
   "1.2.0": {
     "title": "1.2.0 (Strut Scenes and skeleton IDs)",
     "author": "sandyymandy",
@@ -6,7 +34,7 @@
       {
         "title": "Strut Scenes",
         "list": [
-          "The workspace is now called Strut Scenes (File, New, Strut Scenes): a project type for making a scene, or the clips of one skeleton, for several characters on one timeline. It has no model of its own and no modelling tools (Animate mode only): the person making the scene only animates",
+          "Strut Scenes: a project type for making a scene, or the clips of one skeleton, for several characters on one timeline. It has no model of its own and no modelling tools (Animate mode only): the person making the scene only animates",
           "Kinds of scene: a new scene asks what kind it is. A kind (a scene template) says who takes part, which skeleton each role needs, and which clips there are, how they are named, whether they loop, how long they may be, how many variants and sides they have. Two built-in kinds, a free scene and clips for one skeleton; a mod, a pack tool or another plugin adds its own (see docs/STRUT_SCENES_API.md)",
           "The Scene panel is the whole scene in one place: each role is a row with an Add button until it has a character (from a preset or a file), each clip of the kind is a row that says what is missing and makes the next clip with one press, named and set as the kind says, with its phase, variant and side written into the layout for you. Check and Export are at its foot; a missing required role or clip, a wrong skeleton, loop mode or length stops the export and says so",
           "Characters are loaded for you with their models and textures; show or hide, change who one is, give one another model of the same skeleton without losing a keyframe, or remove it. Where a character stands is its own move and turn in the viewport. Export writes each character's clips into its own clip set, made for its skeleton ID with its stage position folded into its root bone, and the scene's layout. The web version exports one zip",

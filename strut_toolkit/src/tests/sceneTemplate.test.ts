@@ -20,6 +20,7 @@ const DOC = JSON.stringify({
             ],
         },
         rules: { keyedRoles: ['lead'] },
+        settings: { type: 'on_bed' },
     }],
 });
 
@@ -43,6 +44,8 @@ describe('reading templates', () => {
         expect(t.phases.map(phase => [phase.id, phase.loop, phase.required, phase.sides.length])).toEqual([['intro', 'loop', true, 0], ['slow', 'loop', true, 2], ['end', 'once', false, 0]]);
         expect(t.keyedRoles).toEqual(['lead']);
         expect(t.freeClips).toBe(false);
+        expect(t.settings).toEqual({ type: 'on_bed' });
+        expect(parseTemplates(JSON.stringify({ templates: [{ id: 'demo:plain', roles: [{ id: 'a' }], settings: [1] }] }), 'test').templates[0].settings).toEqual({});
     });
 
     test('what cannot be used is left out and said, and a template with no phases is a free one', () => {

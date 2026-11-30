@@ -1,9 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { isValidSkeletonId } from '../binary/skeletonId';
+import { decodeAnimation } from '../binary/animation';
+import { loopModeToLive } from '../binary/animationMapping';
+import { decodeSkeletonId, isValidSkeletonId, SKELETON_SECTION } from '../binary/skeletonId';
+import { addChannelsToAnimation, buildEffectsFromEvents } from '../strutAnimationCodec';
 import { decodeModel, MODEL_EXTENSION } from '../binary/model';
 import { isStrutWorkspace } from '../utils';
 import { actorGroups, addActor, addClipForPhase, addFreeClip, exportWorkspaceFiles, metaOrNew, readMeta, readStage, removeActor, sceneOverview, SlotRow, swapActorModel, unlockGeometry, writeMeta } from './stageProject';
-import { SceneTemplate } from './sceneTemplate';
+import { parseTemplateList, SceneTemplate } from './sceneTemplate';
 import { installApi, registry, uninstallApi } from './templateRegistry';
 import { Problem } from './stageFormat';
 import { ImageFile, imageDataUrl, matchTextures } from './textureMatch';
@@ -217,7 +220,11 @@ export function addPresetDialog(slot: SlotRow | null = null): void {
             form: {
                 ...(problems.length > 0 ? { problems: { label: 'Left out', type: 'info', text: problems.join(' ') } } : {}),
                 ...(fitting.length === 0 && wanted ? { none: { label: 'Note', type: 'info', text: `No preset is on the skeleton ${wanted.skeleton || 'this role asks for'}, so all are listed.` } } : {}),
-                preset: { label: 'Character', type: 'select', options: Object.fromEntries(offered.map((preset, index) => [String(index), `${preset.group}: ${preset.name}`])), value: '0' },
+                // when nothing fits the role, every preset is listed but none is picked for the person: the first of them would be a character of another skeleton
+                preset: {
+                    label: 'Character', type: 'select', value: fitting.length === 0 && wanted ? '-1' : '0',
+                    options: { ...(fitting.length === 0 && wanted ? { '-1': 'Choose a character...' } : {}), ...Object.fromEntries(offered.map((preset, index) => [String(index), `${preset.group}: ${preset.name}`])) },
+                },
                 ...(slot ? {} : { role: { label: 'Role', type: 'text', value: '', placeholder: 'the preset\'s own', description: 'The scene role this character is exported as; left empty it is the preset\'s role' } }),
             },
             onConfirm(form: any) {
@@ -445,12 +452,45 @@ async function sceneSettings(): Promise<void> {
             template: { label: 'Kind of scene', type: 'select', options: withKept, value: current || meta.template?.id || 'strut:free', description: 'What roles it has and which clips it needs. The scene is checked against it, and the panel lists what is missing' },
             scene: { label: 'Scene', type: 'text', value: meta.scene, placeholder: 'tango', description: 'The scene\'s name: it names the layout and the clip sets' },
             namespace: { label: 'Namespace', type: 'text', value: meta.namespace, placeholder: 'my_modid', description: 'The namespace the scene layout is written under' },
+            settings: {
+                label: 'Game settings', type: 'textarea', height: 140, value: meta.settings && Object.keys(meta.settings).length > 0 ? JSON.stringify(meta.settings, null, 2) : '',
+                placeholder: '{ "requires_affection": 6 }',
+                description: 'The mod\'s own data for the scene (JSON, left empty for none), written into the same layout file as "settings", so one file holds the scene. A kind of scene may start it filled',
+            },
         },
         onConfirm(form: any) {
             const chosen: SceneTemplate | undefined = registry.get(String(form.template)) ?? (meta.template?.id === form.template ? meta.template : undefined);
+            const typed = String(form.settings ?? '').trim();
+            let settings: Record<string, unknown> | undefined;
 
-            if (chosen)
+            if (typed !== '') {
+                try {
+                    const parsed = JSON.parse(typed);
+
+                    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+                        throw new Error('it must be an object, { ... }');
+
+                    settings = parsed;
+                }
+                catch (error) {
+                    say('Game settings', `The game settings are not valid JSON: ${(error as Error).message}`);
+
+                    return false;
+                }
+            }
+
+            if (chosen) {
+                // a scene that has no settings yet starts with the ones its kind gives
+                if (settings === undefined && Object.keys(meta.settings ?? {}).length === 0 && Object.keys(chosen.settings).length > 0)
+                    settings = { ...chosen.settings };
+
                 meta.template = chosen;
+            }
+
+            if (settings !== undefined)
+                meta.settings = settings;
+            else
+                delete meta.settings;
 
             meta.scene = String(form.scene).trim().toLowerCase().replace(/[^a-z0-9_/-]+/g, '_');
             meta.namespace = String(form.namespace).trim().toLowerCase();
@@ -646,6 +686,8 @@ export function loadStageUi(): void {
     Blockbench.on('select_project', animateOnly);
     Blockbench.on('load_project', animateOnly);
     installApi();
+    (globalThis as any).StrutScenes.importScene = importScene;
+    (globalThis as any).StrutScenes.exportFiles = exportFiles;
     loadTimelineGrouping();
     void registry.refreshFolders(storage());
     createScenePanel({
@@ -776,4 +818,221 @@ export function createStageMenuItems(): { action: Action; menuCategory: string }
             menuCategory: 'file.export',
         },
     ];
+}
+
+// ===============================================================
+// Opening an exported scene
+// ===============================================================
+
+/** One file as a tool hands it over: its name, where it is on disk, and its bytes (base64) */
+interface HandedFile {
+    name: string;
+    path?: string;
+    b64: string;
+}
+
+/** What {@code StrutScenes.importScene} takes: a scene exported earlier (its layout, and every role's model, texture and clips) */
+export interface ImportData {
+    scene: string;
+    layout: string;
+    actors: {
+        role: string;
+        name: string;
+        skeleton: string;
+        model: HandedFile;
+        texture?: string | null;
+        animation?: HandedFile | null;
+        /** The character whose file the clips were in, such as mymod:ava; exporting writes them back to that file */
+        character?: string | null;
+    }[];
+}
+
+function bytesOfBase64(text: string): Uint8Array {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+
+    for (let i = 0; i < raw.length; i++)
+        bytes[i] = raw.charCodeAt(i);
+
+    return bytes;
+}
+
+/**
+ * Opens a scene that was exported (or written by hand) as a scene in Strut Scenes: a new scene named and in the namespace of the layout, an actor for each role with its model and
+ * texture, and every clip of every role on the one timeline (the clips of the roles that share a name are one clip: each actor's keys). The phase, variant and side the layout
+ * gives a clip are kept with it, so exporting again writes them back
+ *
+ * @returns {@code ok}, or why it could not be done
+ */
+export async function importScene(data: ImportData): Promise<{ ok: boolean; problem?: string }> {
+    try {
+        if (!data || typeof data.layout !== 'string' || !Array.isArray(data.actors) || data.actors.length === 0)
+            return { ok: false, problem: 'there is nothing to open: the scene needs a layout and at least one actor' };
+
+        let layout: any;
+
+        try {
+            layout = JSON.parse(data.layout);
+        }
+        catch {
+            return { ok: false, problem: 'the layout is not valid JSON' };
+        }
+
+        const namespace = (data.actors[0].skeleton.split(':')[0] || 'scene').replace(/[^a-z0-9_.-]/g, '');
+
+        workspaceFormat.new();
+        await new Promise(resolve => setTimeout(resolve, 600));
+
+        const dialog = (Dialog as any).open;
+
+        if (dialog?.id === 'strut_scene_settings') {
+            dialog.setFormValues({ template: 'strut:free', scene: data.scene, namespace });
+            await dialog.confirm();
+            await new Promise(resolve => setTimeout(resolve, 600));
+        }
+
+        /* The scene's kind is made from its layout: the roles it has (not the free scene's Actor 1 to 3), so each actor fills a role of its own. */
+        const roles = Object.entries(layout.roles ?? {}).map(([id, each]: [string, any]) => ({
+            id,
+            name: id.charAt(0).toUpperCase() + id.slice(1),
+            skeleton: typeof each?.skeleton === 'string' ? each.skeleton : '',
+            compatible: Array.isArray(each?.compatible) ? each.compatible.map(String) : [],
+            required: each?.required !== false,
+            lead: each?.lead === true || id === 'host',
+            camera: typeof each?.camera === 'string' ? each.camera : '',
+        }));
+        const kind = parseTemplateList([{ id: `import:${data.scene}`, name: data.scene, group: 'Opened', description: 'A scene opened from its layout', roles, clips: { naming: 'animation.{scene}.{phase}', freeClips: true } }], 'import').templates[0];
+
+        if (kind) {
+            const opened = metaOrNew(data.scene, namespace);
+
+            opened.template = kind;
+
+            // the layout's settings are kept, so exporting the scene again writes them back
+            if (layout.settings !== null && typeof layout.settings === 'object' && !Array.isArray(layout.settings))
+                opened.settings = layout.settings;
+
+            writeMeta(opened);
+        }
+
+        const problems: string[] = [];
+
+        for (const actor of data.actors) {
+            const model = decodeModel(bytesOfBase64(actor.model.b64), actor.model.name);
+            const images: ImageFile[] = [];
+
+            if (actor.texture) {
+                const image = await readFile(actor.texture, 'image');
+
+                if (image && typeof image.content === 'string')
+                    images.push({ name: actor.texture, content: await imageDataUrl(image.content) });
+            }
+
+            const report = textureReport(model, images);
+            const section = model.extensions?.get(SKELETON_SECTION);
+            const own = section ? decodeSkeletonId(section) : null;
+            const role = layout.roles?.[actor.role] ?? {};
+
+            addActor(actor.role, own ?? actor.skeleton, model, actor.name, {
+                ...(Array.isArray(role.compatible) && role.compatible.length > 0 ? { compatible: role.compatible.map(String) } : {}),
+                ...(typeof role.camera === 'string' && role.camera !== '' ? { camera: role.camera } : {}),
+                ...(role.required === true ? { required: true } : {}),
+                ...(role.lead === true ? { lead: true } : {}),
+                ...(typeof actor.character === 'string' && actor.character !== '' ? { character: actor.character } : {}),
+            }, report.images);
+
+            if (report.note !== '')
+                problems.push(`${actor.name}: ${report.note}`);
+        }
+
+        const groups = actorGroups();
+        const made = new Map<string, any>();
+
+        for (const actor of data.actors) {
+            if (!actor.animation)
+                continue;
+
+            const group = groups.get(actor.role);
+            const raw = decodeAnimation(bytesOfBase64(actor.animation.b64), actor.animation.name);
+
+            for (const clip of raw.clips) {
+                let animation = made.get(clip.name);
+
+                if (!animation) {
+                    animation = new (Animation as any)({ name: clip.name, loop: loopModeToLive(clip.loop), length: clip.duration }).add();
+                    made.set(clip.name, animation);
+                    buildEffectsFromEvents(animation, clip.events);
+                }
+
+                addChannelsToAnimation(animation, clip, group);
+                animation.calculateSnappingFromKeyframes?.();
+            }
+        }
+
+        /* What the layout says about each clip is kept with it. */
+        const meta = metaOrNew(data.scene, namespace);
+
+        meta.scene = data.scene;
+        meta.namespace = namespace;
+
+        for (const [name, entry] of Object.entries(layout.clips ?? {}) as [string, any][]) {
+            if (!made.has(name))
+                problems.push(`the layout lists the clip ${name}, but no role's file has it`);
+
+            meta.animations[name] = {
+                ...(typeof entry.phase === 'string' ? { phase: entry.phase } : {}),
+                ...(Number.isInteger(entry.variant) ? { variant: entry.variant } : {}),
+                ...(typeof entry.side === 'string' ? { side: entry.side } : {}),
+            };
+        }
+
+        writeMeta(meta);
+
+        for (const name of made.keys()) {
+            if (!(name in (layout.clips ?? {})))
+                problems.push(`the clip ${name} is in a role's file, but the layout does not list it`);
+        }
+
+        [...made.values()][0]?.select();
+
+        if (problems.length > 0)
+            say('Scene opened', problems.join('\n'));
+
+        return { ok: true };
+    }
+    catch (error) {
+        return { ok: false, problem: (error as Error).message };
+    }
+}
+
+/**
+ * What an export would write, as plain data: each file's path from the root of the pack (such as {@code assets/mymod/strut/scenes/tango.strutscene}) with its text or its bytes in
+ * base64, and what the check found. A tool that has the pack's folder writes them where they belong (the Pack Creator saves a scene it opened back into the pack this way). The
+ * clips of an actor that came from a character's file go back into that file
+ */
+export function exportFiles(): { ok: boolean; files: { path: string; text?: string; b64?: string }[]; problems: { severity: string; message: string }[] } {
+    const characters: Record<string, string> = {};
+
+    for (const [role, actor] of Object.entries(readMeta()?.actors ?? {})) {
+        if (actor.character)
+            characters[role] = actor.character;
+    }
+
+    const { files, problems } = exportWorkspaceFiles({ characters });
+
+    return {
+        ok: files.length > 0,
+        files: files.map(file => {
+            if (file.bytes === undefined)
+                return { path: file.path, text: file.text ?? '' };
+
+            let binary = '';
+
+            for (let i = 0; i < file.bytes.length; i += 0x8000)
+                binary += String.fromCharCode(...file.bytes.subarray(i, i + 0x8000));
+
+            return { path: file.path, b64: btoa(binary) };
+        }),
+        problems: problems.map(problem => ({ severity: problem.severity, message: problem.message })),
+    };
 }

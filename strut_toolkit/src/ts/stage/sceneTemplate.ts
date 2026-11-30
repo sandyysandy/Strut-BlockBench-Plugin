@@ -80,6 +80,8 @@ export interface SceneTemplate {
     readonly freeClips: boolean;
     /** Roles that must have keys in every clip */
     readonly keyedRoles: readonly string[];
+    /** What a new scene of this kind starts with in its settings (the layout's {@code "settings"}), such as the mod's scene type; empty for none */
+    readonly settings: Readonly<Record<string, unknown>>;
 }
 
 export interface TemplateParse {
@@ -240,6 +242,7 @@ function parseTemplate(entry: any, source: string, problems: string[]): SceneTem
         phases,
         freeClips: clips.freeClips !== false && phases.length === 0 || clips.freeClips === true,
         keyedRoles: (Array.isArray(rules.keyedRoles) ? rules.keyedRoles : []).map((each: unknown) => text(each)).filter((each: string) => roles.some(role => role.id === each)),
+        settings: entry.settings !== null && typeof entry.settings === 'object' && !Array.isArray(entry.settings) ? { ...entry.settings } : {},
     };
 }
 

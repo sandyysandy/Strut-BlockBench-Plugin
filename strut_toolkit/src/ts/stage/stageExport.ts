@@ -50,6 +50,18 @@ export function exportStage(stage: Stage, options: ExportOptions = {}): ExportRe
     const files: ExportedFile[] = [];
 
     for (const actor of stage.actors) {
+        // an actor nobody animated has nothing to say: writing its file would replace the clips the pack already has for it (made before the scene editor, or in another project)
+        // with clips that hold nothing, and it would stand at rest in game
+        if (stage.animations.length > 0 && stage.animations.every(animation => {
+            const track = animation.tracks[actor.role];
+
+            return !track || track.channels.length === 0 && track.events.length === 0;
+        })) {
+            problems.push({ severity: 'warning', message: `${actor.role} has no keys in any clip, so its file was not written: the clips the pack already has for it are left as they are` });
+
+            continue;
+        }
+
         const clips = stage.animations.map(animation => clipFor(actor, animation, problems));
 
         files.push({ path: clipFilePath(stage, actor, options.characters?.[actor.role]), bytes: encodeAnimation(animationFile(clips, actor.skeleton)) });
@@ -154,8 +166,7 @@ export function layoutText(stage: Stage): string {
             skeleton: actor.skeleton,
             ...(actor.compatible && actor.compatible.length > 0 ? { compatible: actor.compatible } : {}),
             ...(actor.required === false ? { required: false } : {}),
-            ...(actor.camera ? { camera: actor.camera } : {}),
-            ...(actor.lead ? { lead: true } : {}),
+            // the game reads only these four settings of a role; the camera bone and the lead stay in the Blockbench project
         };
     }
 
@@ -170,5 +181,7 @@ export function layoutText(stage: Stage): string {
             ...(animation.side ? { side: animation.side } : {}),
         };
 
-    return JSON.stringify({ roles, clips }, null, 2);
+    const settings = stage.settings && Object.keys(stage.settings).length > 0 ? { settings: stage.settings } : {};
+
+    return JSON.stringify({ roles, clips, ...settings }, null, 2);
 }

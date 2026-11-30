@@ -75,6 +75,8 @@ export interface Stage {
     readonly namespace: string;
     readonly actors: readonly StageActor[];
     readonly animations: readonly StageAnimation[];
+    /** The mod's own data for the scene (what it requires, costs or pays), written to the layout as {@code "settings"} and never read by Strut or the plugin */
+    readonly settings?: Readonly<Record<string, unknown>>;
 }
 
 export function newStage(scene: string, namespace: string): Stage {

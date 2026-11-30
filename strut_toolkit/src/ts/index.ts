@@ -13,7 +13,7 @@ import {createStrutJsonAnimationCodec} from './strutJsonAnimationCodec';
 import {
     GeckoFilepathCache,
     STRUT_MODEL_ID, STRUT_WORKSPACE_ID, LEGACY_MODEL_ID,
-    GeckoModelType, PROPERTY_FILEPATH_CACHE, PROPERTY_MODEL_TYPE, PROPERTY_MODID, PROPERTY_PHYSICS, PROPERTY_SKELETON_ID, PROPERTY_STAGE,
+    GeckoModelType, PROPERTY_FILEPATH_CACHE, PROPERTY_MODEL_TYPE, PROPERTY_MODID, PROPERTY_BED, PROPERTY_PHYSICS, PROPERTY_SKELETON_ID, PROPERTY_STAGE,
     SETTING_ALWAYS_SHOW_DISPLAY, SETTING_AUTO_PARTICLE_TEXTURE, BAKE_IN_BEZIER_KEYFRAMES,
     SETTING_DEFAULT_MODID,
     SETTING_REMEMBER_EXPORT_LOCATIONS,
@@ -26,6 +26,7 @@ import {loadUvBoxSelectFix, unloadUvBoxSelectFix} from './uvBoxSelectFix';
 import {createArmourMenuItems, createArmourProperties} from './armourUi';
 import {createStageMenuItems, loadStageUi, startPracticeScene, unloadStageUi} from './stage/stageUi';
 import {createTourMenuItems, loadTours, unloadTours} from './tour/tourManager';
+import {createBedMenuItems, loadBedReference, unloadBedReference} from './stage/bedReference';
 
 const { version, blockbenchConfig } = packageJson;
 
@@ -60,6 +61,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
           loadArmaturePasteFix();
           loadUvBoxSelectFix();
           loadStageUi();
+          loadBedReference();
           loadTours({startPracticeScene});
 
           // Fixes GeckoLib .animation.json import - live-verified that Blockbench's own "Import
@@ -71,7 +73,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
 
           pluginSettings = createPluginSettings();
           pluginProperties = [...createPluginProperties(), ...createArmourProperties()];
-          pluginMenuItems = [...createPluginMenuItems(), ...createArmourMenuItems(), ...createStageMenuItems(), ...createTourMenuItems()];
+          pluginMenuItems = [...createPluginMenuItems(), ...createArmourMenuItems(), ...createStageMenuItems(), ...createBedMenuItems(), ...createTourMenuItems()];
 
           for (const menuItem of pluginMenuItems as { action: Action, menuCategory: string }[]) {
             MenuBar.addAction(menuItem.action, menuItem.menuCategory);
@@ -93,6 +95,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
           }
 
           unloadTours();
+          unloadBedReference();
           unloadStageUi();
           unloadUvBoxSelectFix();
           unloadArmaturePasteFix();
@@ -233,6 +236,19 @@ function createPluginProperties(): Property[] {
           }),
           property => {
               property['description'] = 'The workspace data of the project as JSON (use the Workspace actions under Tools)';
+          }
+      ),
+      make(
+          new Property(ModelProject, "string", PROPERTY_BED, {
+              label: "Strut Bed Reference",
+              condition: {
+                  formats: [STRUT_MODEL_ID, STRUT_WORKSPACE_ID]
+              },
+              exposed: false,
+              values: []
+          }),
+          property => {
+              property['description'] = 'Whether the bed of the game is shown as a reference in the viewport, and what for, as JSON (use the Bed panel)';
           }
       ),
       make(

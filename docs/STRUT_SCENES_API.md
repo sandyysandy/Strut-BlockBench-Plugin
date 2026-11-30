@@ -92,7 +92,24 @@ StrutScenes.templates()                // [{ id, name, group, source }]
 StrutScenes.registerPresetFolder(path)
 StrutScenes.registerTemplateFolder(path)   // returns a promise: the folder is read
 StrutScenes.onTemplatesChanged(callback)   // returns a function that stops listening
+StrutScenes.importScene(data)              // opens an exported scene as a scene (below); returns a promise of { ok, problem? }
+StrutScenes.exportFiles()                  // what an export would write: { ok, files: [{ path, text | b64 }], problems: [{ severity, message }] }
 ```
+
+### Opening an exported scene
+
+```js
+await StrutScenes.importScene({
+  scene: 'sagittarius',                  // the layout's file name without the ending
+  layout: '<the .strutscene text>',      // roles, and clips with length / loop / phase / variant / side
+  actors: [ { role: 'host', name: 'alex', skeleton: 'examplemod:villager',
+              model: { name, path, b64 }, texture: 'C:/.../alex.png' | null, animation: { name, path, b64 } | null } ]
+})
+```
+
+It starts a free scene named for the layout, adds an actor for each entry with its model and texture, puts every clip of every actor on the one timeline (clips of different roles with one name are one clip, each actor's keys), and keeps the phase, variant and side the layout gives each clip so that exporting again writes them back. Clips the layout lists that no file has, and clips in a file that the layout lacks, are reported. The Pack Creator's Edit in Blockbench on a `.strutscene` file calls this.
+
+`importScene` also takes `character` for an actor (such as `mymod:ava`): `exportFiles` then puts that actor's clips in the character's own file (`.../characters/ava.strutanim`) instead of the skeleton's, so a scene opened from a pack is saved back into the files it came from. `exportFiles` is for a tool that has the pack's folder and writes the files itself; the paths start at the root of the pack (`assets/<namespace>/strut/...`).
 
 A scene keeps a copy of the template it was made with, so it opens (and exports) on a machine that does not have the plugin that registered it.
 
