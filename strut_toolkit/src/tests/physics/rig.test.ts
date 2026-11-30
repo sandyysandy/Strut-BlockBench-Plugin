@@ -226,6 +226,31 @@ describe('the rig', () => {
         expect(deepest).toBeGreaterThan(-0.01);
     });
 
+    test('the body of another model holds the hair up when the hair collides with other models, and is ignored when it does not', () => {
+        const ball = { shape: 'sphere' as const, p: [0, 0.55, -0.1] as V3, q: [0, 0, 0] as V3, radius: 0.3, half: [0, 0, 0] as V3, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+        const deepestWith = (layers: string[]): number => {
+            const rig = new PhysicsRig(defs, { chains: { hair: { ...HAIR.chains.hair, collidesWith: layers } } }, noAuto);
+
+            rig.floor = false;
+            rig.others = [ball];
+
+            let deepest = Infinity;
+
+            for (let i = 0; i <= 120; i++) {
+                const f = frames([0, 0, 0], 0);
+
+                rig.update(f.map, { pos: [0, 0, 0], yaw: 0 }, f.root, i / 60);
+
+                for (const p of rig.chainPoints('hair').slice(1)) deepest = Math.min(deepest, length(sub(p, ball.p)) - (0.3 + 0.05));
+            }
+
+            return deepest;
+        };
+
+        expect(deepestWith(['other'])).toBeGreaterThan(-0.01);
+        expect(deepestWith(['world'])).toBeLessThan(-0.05);
+    });
+
     test('a spring bone pressed by an authored collider is pushed and flattened, then recovers', () => {
         const doc = {
             bones: { chest: { preset: 'jiggle-soft', length: 0.2, radius: 0.15, squish: 0.5, collidesWith: ['body'] } },

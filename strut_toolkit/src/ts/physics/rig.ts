@@ -177,6 +177,8 @@ export class PhysicsRig {
     floorY = 0;
     /** Test shapes in the world (blocks), which parts that collide with {@code world} are pushed out of, like blocks */
     props: Placed[] = [];
+    /** The body shapes of other models in the world (blocks), which parts that collide with {@code other} are pressed by: the other characters of a previewed scene */
+    others: Placed[] = [];
     /** Slow motion factor, 1 is real time */
     timeScale = 1;
     /** How many fixed steps the last update took (a frame shorter than a step takes none) */
@@ -309,7 +311,7 @@ export class PhysicsRig {
         }
 
         const wantsBody = this.springs.some(s => s.settings.collidesWith.includes('body')) || this.chains.some(c => c.settings.collidesWith.includes('body'))
-            || this.cloths.some(c => c.params.collidesWith.includes('body'));
+            || this.cloths.some(c => c.params.collidesWith.includes('body')) || this.fleshRig.wantsBody;
         const auto = doc.autoColliders;
         const options: AutoOptions = typeof auto === 'object' && auto !== null
             ? {
@@ -323,7 +325,7 @@ export class PhysicsRig {
         const forced = typeof auto === 'boolean' ? auto : typeof auto === 'object' && auto !== null && typeof auto.enabled === 'boolean' ? auto.enabled : null;
 
         // made whenever a part collides with the body, except on bones that have shapes of their own (the game's rule)
-        if (forced ?? wantsBody) this.auto.push(...makeAuto({ ...options, skip: [...new Set(this.authored.map(c => c.bone))] }));
+        if (forced ?? wantsBody) this.auto.push(...makeAuto({ ...options, skip: [...new Set(this.authored.map(c => c.bone))], keep: this.fleshRig.pressers(bones.map(b => b.name)) }));
     }
 
     get springCount(): number { return this.springs.length; }
@@ -679,6 +681,8 @@ export class PhysicsRig {
             out.push(...this.props);
         }
 
+        if (layers.includes('other')) out.push(...this.others);
+
         return out;
     }
 
@@ -713,7 +717,16 @@ export class PhysicsRig {
             out.push(...this.props);
         }
 
+        if (layers.includes('other')) out.push(...this.others);
+
         return out;
+    }
+
+    /** This model's own body shapes at the pose it was last updated to (world, blocks): what the soft parts of other models press on */
+    bodies(): Placed[] {
+        this.placeShapes([0, 0, 0]);
+
+        return this.placed.filter(entry => entry.spec.layer === 'body').map(entry => entry.shape);
     }
 
     // ---------------- springs ----------------

@@ -153,12 +153,39 @@ const ui = {
 
 // ---------------- reading the project ----------------
 
+/** The group whose bones are the whole project while a scene's actor is simulated (null: the whole project, as for a model) */
+let scope: any = null;
+
+function isUnder(node: any, top: any): boolean {
+    for (let n = node; n && n !== 'root'; n = n.parent) {
+        if (n === top) return true;
+    }
+
+    return false;
+}
+
+/** Runs {@code run} with the bones, meshes and cubes read from {@code top} only: one actor of a scene is one model */
+export function withScope<T>(top: any, run: () => T): T {
+    const before = scope;
+
+    scope = top;
+
+    try {
+        return run();
+    }
+    finally {
+        scope = before;
+    }
+}
+
 function groups(): any[] {
-    return (G.Group?.all ?? []) as any[];
+    const all = (G.Group?.all ?? []) as any[];
+
+    return scope ? all.filter(g => g !== scope && isUnder(g, scope)) : all;
 }
 
 function groupName(node: any): string | null {
-    return node && node !== 'root' && typeof node.name === 'string' ? node.name : null;
+    return node && node !== 'root' && node !== scope && typeof node.name === 'string' ? node.name : null;
 }
 
 function childGroups(group: any): any[] {
@@ -288,6 +315,362 @@ function meshInputs(): ClothMeshInput[] {
             faces: (Object.values(element.faces ?? {}) as any[]).map(f => (f.vertices as string[]).map(v => index.get(v) ?? 0)).filter(f => f.length >= 3),
         };
     }), ...cubes];
+}
+
+/** Where the animation leaves every bone of the (scoped) project: pivot and orientation in the world, in blocks */
+export function captureFrames(): Map<string, BoneFrame> {
+    const THREE = G.THREE;
+    const frames = new Map<string, BoneFrame>();
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+
+    for (const g of groups()) {
+        const mesh = g.mesh;
+
+        if (!mesh) continue;
+
+        mesh.matrixWorld.decompose(p, q, s);
+        frames.set(g.name, {
+            origin: [p.x / U, p.y / U, p.z / U],
+            orientation: [q.x, q.y, q.z, q.w],
+            local: [mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w],
+        });
+    }
+
+    return frames;
+}
+
+/** What the soft parts are made from in the (scoped) project: its meshes and cubes, each as the rig sees it. Read once, and kept for as long as the model is not changed */
+export interface ClothSource {
+    readonly inputs: Map<string, ClothMeshInput>;
+    readonly elements: Map<string, any>;
+    readonly meshes: { element: any; bone: string }[];
+    readonly cubes: { element: any; bone: string }[];
+}
+
+export function clothSource(): ClothSource {
+    const meshes = meshElements();
+    const cubes = cubeElements();
+
+    return {
+        inputs: new Map(meshInputs().map(m => [m.key, m])),
+        elements: new Map([...meshes, ...cubes].map(m => [String(m.element.uuid), m.element])),
+        meshes,
+        cubes,
+    };
+}
+
+/** Where the animation puts every vertex of every mesh of the (scoped) project in the world now, in blocks */
+export function captureCloth(rig: PhysicsRig | null, source: ClothSource = clothSource()): Map<string, V3[]> {
+    const out = new Map<string, V3[]>();
+    const THREE = G.THREE;
+    const wanted = new Set(rig?.clothKeys() ?? []);
+
+    if (wanted.size === 0) return out;
+
+    for (const { element } of source.meshes) {
+        const key = String(element.uuid);
+        const object = element.mesh;
+
+        if (!wanted.has(key) || !object) continue;
+
+        object.updateMatrixWorld(true);
+        out.set(key, Object.values(element.vertices ?? {}).map((v: any): V3 => {
+            const p = new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(object.matrixWorld);
+
+            return [p.x / U, p.y / U, p.z / U];
+        }));
+    }
+
+    for (const { element } of source.cubes) {
+        const key = String(element.uuid);
+        const object = element.mesh;
+
+        if (!wanted.has(key) || !object) continue;
+
+        object.updateMatrixWorld(true);
+        out.set(key, cubeLocal(element).map((v): V3 => {
+            const p = new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(object.matrixWorld);
+
+            return [p.x / U, p.y / U, p.z / U];
+        }));
+    }
+
+    return out;
+}
+
+/** Draws the simulated cloth and flesh of the (scoped) project as meshes in the viewport, hiding the originals while it is drawn */
+export class ClothView {
+    /** How far each soft or carried mesh is from where the animation puts it, as last drawn (blocks), by the element's name */
+    readonly shifts = new Map<string, number>();
+    private clothObjects = new Map<string, ClothDisplay>();
+    private hiddenMeshes: any[] = [];
+
+    /**
+     * The mesh that draws one simulated element with the model's own texture: a mesh element keeps its own geometry (its texture coordinates, triangles and
+     * material groups) and only its points move; a cube is drawn as the grid the simulation moves, its texture coordinates taken from the cube's own faces
+     */
+    private makeDisplay(input: ClothMeshInput, element: any): ClothDisplay {
+        const THREE = G.THREE;
+        const original = element?.mesh;
+        const place = groupsByPlace(input.rest);
+        let geometry: any = null;
+        let material: any = null;
+        let slots: number[] | null = null;
+        let groupOf: number[] = place;
+
+        if (element instanceof G.Mesh && original?.geometry?.attributes?.position) {
+            const list = input.faces.flat();
+
+            // one point for each corner of each face, in the order the faces are: the order of the scene's own geometry
+            if (original.geometry.attributes.position.count === list.length) {
+                geometry = original.geometry.clone();
+                material = original.material;
+                slots = list;
+                groupOf = list.map(v => place[v]);
+            }
+        }
+        else if (element instanceof G.Cube && original?.geometry?.attributes?.position && original.geometry.attributes.uv) {
+            const o = (element.origin ?? [0, 0, 0]) as V3;
+            const grid = cubeGrid((element.from as V3).map((v, a) => v - o[a]) as V3, (element.to as V3).map((v, a) => v - o[a]) as V3);
+
+            if (grid) {
+                const textured = CUBE_FACES.filter(f => element.faces?.[f]?.texture !== null);
+                const display = cubeDisplay(grid, original.geometry.attributes.position.array, original.geometry.attributes.uv.array, face => textured.includes(CUBE_FACES[face]));
+                const many = Array.isArray(original.material);
+
+                geometry = new THREE.BufferGeometry();
+                geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(grid.local.length * 3), 3));
+                geometry.setAttribute('uv', new THREE.BufferAttribute(display.uv, 2));
+                geometry.setIndex(display.index);
+
+                for (const g of display.groups) {
+                    const j = textured.indexOf(CUBE_FACES[g.face]);
+
+                    geometry.addGroup(g.start, g.count, many ? Math.max(0, Math.min(original.material.length - 1, j)) : 0);
+                }
+
+                material = original.material;
+            }
+        }
+
+        let own = false;
+
+        if (!geometry || !material) {
+            // no texture to borrow: the welded surface in one plain colour
+            const index: number[] = [];
+
+            for (const face of input.faces) for (let k = 1; k + 1 < face.length; k++) index.push(face[0], face[k], face[k + 1]);
+
+            geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(input.rest.length * 3), 3));
+            geometry.setIndex(index);
+            material = new THREE.MeshLambertMaterial({ color: 0xe9b7a5, side: THREE.DoubleSide });
+            slots = null;
+            groupOf = place;
+            own = true;
+        }
+
+        geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3));
+
+        const mesh = new THREE.Mesh(geometry, material);
+
+        mesh.frustumCulled = false;
+
+        return { mesh, slots, groupOf, own };
+    }
+
+    /** Draws the simulated cloth and flesh as meshes in the scene, in place of the originals (which are hidden while the simulation runs) */
+    draw(rig: PhysicsRig | null, source: ClothSource = clothSource()): void {
+        if (!rig || !G.THREE || !G.Canvas?.scene) return;
+
+        const inputs = source.inputs;
+        const elements = source.elements;
+
+        for (const key of rig.clothKeys()) {
+            const verts = rig.clothVertices(key);
+            const input = inputs.get(key);
+
+            if (!verts || !input) continue;
+
+            const animated = rig.clothAnimated.get(key);
+
+            if (animated && animated.length === verts.length) {
+                let far = 0;
+
+                for (let i = 0; i < verts.length; i++) far = Math.max(far, Math.hypot(verts[i][0] - animated[i][0], verts[i][1] - animated[i][1], verts[i][2] - animated[i][2]));
+
+                this.shifts.set(String(elements.get(key)?.name ?? key), far);
+            }
+
+            let display = this.clothObjects.get(key);
+
+            if (!display) {
+                display = this.makeDisplay(input, elements.get(key));
+                G.Canvas.scene.add(display.mesh);
+                this.clothObjects.set(key, display);
+            }
+
+            // the original is kept hidden every frame: Blockbench shows it again whenever it redraws its own visibility
+            const original = elements.get(key)?.mesh;
+
+            if (original && original.visible !== false) {
+                original.visible = false;
+
+                if (!this.hiddenMeshes.includes(original)) this.hiddenMeshes.push(original);
+            }
+
+            const geometry = display.mesh.geometry;
+            const position = geometry.getAttribute('position');
+            const array = position.array as Float32Array;
+            const slots = display.slots;
+
+            for (let i = 0; i < position.count; i++) {
+                const v = verts[slots ? slots[i] : i];
+
+                if (!v) continue;
+
+                array[i * 3] = v[0] * U;
+                array[i * 3 + 1] = v[1] * U;
+                array[i * 3 + 2] = v[2] * U;
+            }
+
+            position.needsUpdate = true;
+
+            const normal = geometry.getAttribute('normal');
+
+            normal.array.set(smoothNormals(array, geometry.index?.array ?? [], display.groupOf));
+            normal.needsUpdate = true;
+            geometry.computeBoundingSphere();
+        }
+    }
+
+    remove(): void {
+        for (const display of this.clothObjects.values()) {
+            display.mesh.parent?.remove(display.mesh);
+            display.mesh.geometry?.dispose();
+
+            // the model's own materials are not ours to dispose
+            if (display.own) display.mesh.material?.dispose();
+        }
+
+        this.clothObjects.clear();
+
+        for (const original of this.hiddenMeshes) original.visible = true;
+
+        this.hiddenMeshes = [];
+    }
+}
+
+/**
+ * The physics of one actor of a scene, run for the preview only: its own rig over its own bones (an actor is one model, whatever the bones of the others are called), driven
+ * by the scene's animation as it is shown. Nothing here is kept in the project or exported
+ */
+export class ActorSimulation {
+    private readonly rig: PhysicsRig;
+    private readonly cloth = new ClothView();
+    /** What was written to each bone last frame, and what it was before: put back at the next frame unless the animation has already replaced it */
+    private readonly written = new Map<any, { before: { q: any; s: any }; q: any; s: any }>();
+
+    /** The meshes and cubes the soft parts are made from, read once: reading them every frame is most of what a frame costs */
+    private readonly source: ClothSource;
+
+    constructor(private readonly group: any, readonly text: string) {
+        this.source = withScope(group, () => clothSource());
+        this.rig = withScope(group, () => new PhysicsRig(
+            groups().map(g => ({ name: g.name as string, parent: groupName(g.parent) })),
+            readDoc(text),
+            options => generateAutoColliders(autoBones(), options),
+            [...this.source.inputs.values()],
+        ));
+    }
+
+    /** Things the config asked for that the model cannot do */
+    get problems(): readonly string[] {
+        return this.rig.problems;
+    }
+
+    /** Puts the bones back as the animation left them, unless the animation has written them again since */
+    private release(force: boolean): void {
+        for (const [g, w] of this.written) {
+            const mesh = g.mesh;
+
+            if (!mesh) continue;
+
+            if (force || mesh.quaternion.equals(w.q)) mesh.quaternion.copy(w.before.q);
+            if (force || mesh.scale.equals(w.s)) mesh.scale.copy(w.before.s);
+        }
+
+        this.written.clear();
+    }
+
+    /**
+     * Advances to {@code seconds} of the animation, which has just been shown, and bends the bones the physics drives
+     *
+     * @param shapes Things in the world (blocks) the parts that collide with {@code world} are pushed out of, such as the bed
+     * @param others The body shapes of the other characters (blocks), which the parts that collide with {@code other} are pushed out of
+     * @param draw Whether the soft parts are drawn (false for the frames of a run-up that are never seen)
+     */
+    step(seconds: number, shapes: readonly Placed[], others: readonly Placed[] = [], draw = true): void {
+        withScope(this.group, () => {
+            this.release(false);
+            G.Project?.model_3d?.updateMatrixWorld(true);
+
+            const frames = captureFrames();
+
+            this.rig.props = [...shapes];
+            this.rig.others = [...others];
+            this.rig.clothAnimated = captureCloth(this.rig, this.source);
+
+            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, qaxisY(0), seconds);
+
+            for (const g of groups()) {
+                const r = results.get(g.name);
+
+                if (!r || !g.mesh) continue;
+
+                const before = { q: g.mesh.quaternion.clone(), s: g.mesh.scale.clone() };
+
+                g.mesh.quaternion.set(r.local[0], r.local[1], r.local[2], r.local[3]);
+                g.mesh.scale.set(before.s.x * r.scale[0], before.s.y * r.scale[1], before.s.z * r.scale[2]);
+                this.written.set(g, { before, q: g.mesh.quaternion.clone(), s: g.mesh.scale.clone() });
+            }
+
+            G.Project?.model_3d?.updateMatrixWorld(true);
+            if (draw) this.cloth.draw(this.rig, this.source);
+        });
+    }
+
+    /** How far each soft or carried mesh of this character is from where the animation puts it, by name (blocks), for the panel */
+    shifts(): ReadonlyMap<string, number> {
+        return this.cloth.shifts;
+    }
+
+    /** Leaves the drawing of the soft parts, for as long as the physics is not being run (the animation's own pose is shown instead) */
+    suspend(): void {
+        this.written.clear();
+        this.cloth.remove();
+    }
+
+    /** Lets the physics go back to rest: the next step starts from the pose it is given */
+    reset(): void {
+        this.rig.reset();
+    }
+
+    /** This character's own body shapes at the pose it was last stepped to (blocks), for the other characters' parts to press on */
+    bodies(): Placed[] {
+        return this.rig.bodies();
+    }
+
+    /** Takes the physics off the actor: its bones as the animation has them, its own meshes shown again */
+    dispose(): void {
+        try {
+            withScope(this.group, () => this.release(true));
+            this.cloth.remove();
+        }
+        catch { /* the project is closing */ }
+    }
 }
 
 // ---------------- the session: rig, pose capture, overlay, simulation loop ----------------
@@ -1488,26 +1871,7 @@ class Session {
     // ---- pose ----
 
     private captureFrames(): Map<string, BoneFrame> {
-        const THREE = G.THREE;
-        const frames = new Map<string, BoneFrame>();
-        const p = new THREE.Vector3();
-        const q = new THREE.Quaternion();
-        const s = new THREE.Vector3();
-
-        for (const g of groups()) {
-            const mesh = g.mesh;
-
-            if (!mesh) continue;
-
-            mesh.matrixWorld.decompose(p, q, s);
-            frames.set(g.name, {
-                origin: [p.x / U, p.y / U, p.z / U],
-                orientation: [q.x, q.y, q.z, q.w],
-                local: [mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w],
-            });
-        }
-
-        return frames;
+        return captureFrames();
     }
 
     private snapshot(): void {
@@ -1688,190 +2052,7 @@ class Session {
         }
     }
 
-    /** Where the animation puts every vertex of every mesh in the world now, in blocks */
-    private captureCloth(): Map<string, V3[]> {
-        const out = new Map<string, V3[]>();
-        const THREE = G.THREE;
-        const wanted = new Set(this.rig?.clothKeys() ?? []);
-
-        if (wanted.size === 0) return out;
-
-        for (const { element } of meshElements()) {
-            const key = String(element.uuid);
-            const object = element.mesh;
-
-            if (!wanted.has(key) || !object) continue;
-
-            object.updateMatrixWorld(true);
-            out.set(key, Object.values(element.vertices ?? {}).map((v: any): V3 => {
-                const p = new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(object.matrixWorld);
-
-                return [p.x / U, p.y / U, p.z / U];
-            }));
-        }
-
-        for (const { element } of cubeElements()) {
-            const key = String(element.uuid);
-            const object = element.mesh;
-
-            if (!wanted.has(key) || !object) continue;
-
-            object.updateMatrixWorld(true);
-            out.set(key, cubeLocal(element).map((v): V3 => {
-                const p = new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(object.matrixWorld);
-
-                return [p.x / U, p.y / U, p.z / U];
-            }));
-        }
-
-        return out;
-    }
-
-    private clothObjects = new Map<string, ClothDisplay>();
-    private hiddenMeshes: any[] = [];
-
-    /**
-     * The mesh that draws one simulated element with the model's own texture: a mesh element keeps its own geometry (its texture coordinates, triangles and
-     * material groups) and only its points move; a cube is drawn as the grid the simulation moves, its texture coordinates taken from the cube's own faces
-     */
-    private makeDisplay(input: ClothMeshInput, element: any): ClothDisplay {
-        const THREE = G.THREE;
-        const original = element?.mesh;
-        const place = groupsByPlace(input.rest);
-        let geometry: any = null;
-        let material: any = null;
-        let slots: number[] | null = null;
-        let groupOf: number[] = place;
-
-        if (element instanceof G.Mesh && original?.geometry?.attributes?.position) {
-            const list = input.faces.flat();
-
-            // one point for each corner of each face, in the order the faces are: the order of the scene's own geometry
-            if (original.geometry.attributes.position.count === list.length) {
-                geometry = original.geometry.clone();
-                material = original.material;
-                slots = list;
-                groupOf = list.map(v => place[v]);
-            }
-        }
-        else if (element instanceof G.Cube && original?.geometry?.attributes?.position && original.geometry.attributes.uv) {
-            const o = (element.origin ?? [0, 0, 0]) as V3;
-            const grid = cubeGrid((element.from as V3).map((v, a) => v - o[a]) as V3, (element.to as V3).map((v, a) => v - o[a]) as V3);
-
-            if (grid) {
-                const textured = CUBE_FACES.filter(f => element.faces?.[f]?.texture !== null);
-                const display = cubeDisplay(grid, original.geometry.attributes.position.array, original.geometry.attributes.uv.array, face => textured.includes(CUBE_FACES[face]));
-                const many = Array.isArray(original.material);
-
-                geometry = new THREE.BufferGeometry();
-                geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(grid.local.length * 3), 3));
-                geometry.setAttribute('uv', new THREE.BufferAttribute(display.uv, 2));
-                geometry.setIndex(display.index);
-
-                for (const g of display.groups) {
-                    const j = textured.indexOf(CUBE_FACES[g.face]);
-
-                    geometry.addGroup(g.start, g.count, many ? Math.max(0, Math.min(original.material.length - 1, j)) : 0);
-                }
-
-                material = original.material;
-            }
-        }
-
-        let own = false;
-
-        if (!geometry || !material) {
-            // no texture to borrow: the welded surface in one plain colour
-            const index: number[] = [];
-
-            for (const face of input.faces) for (let k = 1; k + 1 < face.length; k++) index.push(face[0], face[k], face[k + 1]);
-
-            geometry = new THREE.BufferGeometry();
-            geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(input.rest.length * 3), 3));
-            geometry.setIndex(index);
-            material = new THREE.MeshLambertMaterial({ color: 0xe9b7a5, side: THREE.DoubleSide });
-            slots = null;
-            groupOf = place;
-            own = true;
-        }
-
-        geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3));
-
-        const mesh = new THREE.Mesh(geometry, material);
-
-        mesh.frustumCulled = false;
-
-        return { mesh, slots, groupOf, own };
-    }
-
-    /** Draws the simulated cloth and flesh as meshes in the scene, in place of the originals (which are hidden while the simulation runs) */
-    private drawCloth(): void {
-        if (!this.rig || !G.THREE || !G.Canvas?.scene) return;
-
-        const inputs = new Map(meshInputs().map(m => [m.key, m]));
-        const elements = new Map([...meshElements(), ...cubeElements()].map(m => [String(m.element.uuid), m.element]));
-
-        for (const key of this.rig.clothKeys()) {
-            const verts = this.rig.clothVertices(key);
-            const input = inputs.get(key);
-
-            if (!verts || !input) continue;
-
-            let display = this.clothObjects.get(key);
-
-            if (!display) {
-                display = this.makeDisplay(input, elements.get(key));
-                G.Canvas.scene.add(display.mesh);
-                this.clothObjects.set(key, display);
-
-                const original = elements.get(key)?.mesh;
-
-                if (original && original.visible !== false) {
-                    original.visible = false;
-                    this.hiddenMeshes.push(original);
-                }
-            }
-
-            const geometry = display.mesh.geometry;
-            const position = geometry.getAttribute('position');
-            const array = position.array as Float32Array;
-            const slots = display.slots;
-
-            for (let i = 0; i < position.count; i++) {
-                const v = verts[slots ? slots[i] : i];
-
-                if (!v) continue;
-
-                array[i * 3] = v[0] * U;
-                array[i * 3 + 1] = v[1] * U;
-                array[i * 3 + 2] = v[2] * U;
-            }
-
-            position.needsUpdate = true;
-
-            const normal = geometry.getAttribute('normal');
-
-            normal.array.set(smoothNormals(array, geometry.index?.array ?? [], display.groupOf));
-            normal.needsUpdate = true;
-            geometry.computeBoundingSphere();
-        }
-    }
-
-    private removeCloth(): void {
-        for (const display of this.clothObjects.values()) {
-            display.mesh.parent?.remove(display.mesh);
-            display.mesh.geometry?.dispose();
-
-            // the model's own materials are not ours to dispose
-            if (display.own) display.mesh.material?.dispose();
-        }
-
-        this.clothObjects.clear();
-
-        for (const original of this.hiddenMeshes) original.visible = true;
-
-        this.hiddenMeshes = [];
-    }
+    private readonly cloth = new ClothView();
 
     // ---- the camera follows the model ----
 
@@ -1971,7 +2152,7 @@ class Session {
                 model.rotation.y = this.modelSnapshot.ry;
             }
 
-            this.removeCloth();
+            this.cloth.remove();
             this.restore();
             G.Canvas.updateAllBones?.();
 
@@ -2034,7 +2215,7 @@ class Session {
                 if (at) this.followCamera(at, m.yaw);
             }
 
-            this.rig.clothAnimated = this.captureCloth();
+            this.rig.clothAnimated = captureCloth(this.rig);
 
             const results = this.rig.update(frames, { pos: m.pos, yaw: m.yaw }, root, t);
 
@@ -2052,7 +2233,7 @@ class Session {
             }
 
             model?.updateMatrixWorld(true);
-            this.drawCloth();
+            this.cloth.draw(this.rig);
             this.drawOverlay();
         }
         catch (error) {
@@ -2067,7 +2248,7 @@ class Session {
 
     dispose(): void {
         this.stop();
-        this.removeCloth();
+        this.cloth.remove();
         this.removeOverlay();
         this.clearPropMeshes();
     }

@@ -42,6 +42,8 @@ export interface AutoOptions {
     readonly modes?: Readonly<Record<string, AutoMode>>;
     /** Bones that get no made shape (those with shapes of their own) */
     readonly skip?: readonly string[];
+    /** Bones whose shapes are made even when they are not among the biggest {@code maxShapes}: what a flesh is pressed by */
+    readonly keep?: readonly string[];
 }
 
 export const DEFAULT_AUTO: AutoOptions = { maxCubes: 3, exclude: [], layer: 'body', maxShapes: 32 };
@@ -146,7 +148,11 @@ export function generateAutoColliders(bones: readonly AutoBone[], options: AutoO
 
     found.sort((x, y) => y.volume - x.volume);
 
-    return found.slice(0, options.maxShapes).map(f => f.collider);
+    const kept = options.keep ?? [];
+    const biggest = found.slice(0, options.maxShapes);
+    const rest = found.slice(options.maxShapes).filter(f => kept.includes(f.collider.bone));
+
+    return [...biggest, ...rest].map(f => f.collider);
 }
 
 /** Whether {@code shapeBone} is {@code partBone}, one of its ancestors or one of its descendants (by parent name), so a part skips the shapes it is built on */

@@ -10,7 +10,7 @@
           "Adding a character to a role no preset fits no longer picks the first preset in the list (another skeleton's character); the dialog starts on \"Choose a character...\"",
           "StrutScenes.importScene opens an exported scene as a scene: its layout and every role's model, texture and clips. It starts a scene named for the layout, adds a character for each role, puts every clip of every role on the one timeline (a clip two roles share is one clip, with each character's keys) and keeps the phase, variant and side the layout gives each clip, so exporting again writes them back. The Pack Creator's Edit in Blockbench on a scene layout uses it (see docs/STRUT_SCENES_API.md)",
           "StrutScenes.exportFiles gives what an export would write as plain data (paths from the root of the pack, text or base64 bytes, and the problems), for a tool that has the pack's folder and writes the files itself. A character opened with a character id is exported into that character's own file, so a scene opened from a pack saves back into the files it came from",
-                "A scene opened from a layout has the roles of that layout (host, male) and not the free scene's Actor 1 to 3 beside them",
+          "A scene opened from a layout has the roles of that layout (host, male) and not the free scene's Actor 1 to 3 beside them",
           "Scene kinds: a phase can say \"loop\": \"any\" (the loop mode is not checked, new clips loop), a slow clip's sides can be optional (\"sidesOptional\": one plain clip or the sided ones) and \"sidesRequired\" says which sides a sided variant must have",
           "A character's name in the Scene panel follows its group's name, made readable (@white_dog is White Dog), and the slot it fills is shown beside its model",
           "A scene keeps its textures: images are stored as image data, not as the file path the desktop gives, and scenes saved with a path are repaired when opened",
@@ -18,11 +18,20 @@
         ]
       },
       {
-        "title": "Bed reference",
+        "title": "Physics preview in Strut Scenes",
         "list": [
-          "The game's bed can be shown in the viewport as a reference (the Bed panel, or View, Strut: Show or Hide the Game's Bed), in a Strut model and in Strut Scenes. It is drawn where the game puts it, from the game's own code and model, so a scene on a bed or a sleeping clip can be made against the real thing and the character put where she has to be. It is only a reference: it is not part of the model, not exported and not in any file but the project's own settings for it",
-          "A scene on a bed: the bed's foot block is 1 minus the scene's bed offset blocks in front of the character, as the game places it. In Strut Scenes the offset is the scene's own bed_alignment_offset, read from the scene's settings and written back to them, so the exported layout carries the offset that was looked at. A double bed is drawn as its two halves with the scene on the line between them",
-          "Sleeping: a settler or wild girl is slid back along the bed by her eye height less a tenth and laid on her back by the game, so her clip is made standing and the bed is drawn behind her back (her height can be set); a morphed player is only turned to the bed, her clip lies her down itself, and the bed is drawn 0.6875 blocks below her. A single or a double bed (and which half she lies in) can be chosen, and the bed's opacity"
+          "A scene can be previewed with its characters' physics: the waves button in the Scene panel (or Strut Scenes: Preview Physics) simulates every character that has physics on top of the scene's animation as it is played or scrubbed, to see how the physics changes the scene. It is only a view: nothing is written to the scene, a model, a layout or any exported file, and switching it off puts the bones back as the animation has them",
+          "Each character has its own physics config attached: the same JSON the game reads for the model (which bone is a spring, a chain, cloth or flesh, and what it collides with). Attach it from the character's row in the Scene panel or from Edit Character, which also removes it and switches that character in or out of the preview. A model's own physics section is used when it has one",
+          "What the physics collides with: the floor, the other characters' bodies (the layer called other), the character's own body, and a bed that another plugin draws in the viewport (the Pack Creator's link) when it is shown. The Scene panel says what it is colliding with and how far each soft mesh has moved",
+          "Scrubbing backwards, or jumping, shows the same pose that playing up to that time would: the physics is run up from a little before the time once the timeline has stayed still, and the animation's own pose is shown while it is dragged"
+        ]
+      },
+      {
+        "title": "Physics",
+        "list": [
+          "A flesh that collides with body now gets shapes made from its model, as in the game (only springs, chains and cloth did before), and the bones its presses list names always get a shape however many the model has",
+          "A piece that rides on a flesh (a tip on a pouch) is moved and turned as the game does it: moved as one by where the cage takes its middle and turned by how the cage's surface turns there, keeping its own shape, where it was only slid before",
+          "A part that collides with other is pressed by the body shapes of the other models of a previewed scene"
         ]
       }
     ]

@@ -3,8 +3,9 @@
  * that press on each other), stepped on the rig's clock, and every vertex of the mesh following it. The twin of the game's {@code FleshInstance}, without what
  * presses on it and the body (see {@link ./flesh}). No Blockbench globals
  */
+import { matches } from './autoColliders';
 import { applyRotation, ClothMesh, fitParticles, rigidFit, weld } from './cloth';
-import { CENTRE, FleshCage, FleshParams, FleshRegion, FleshSkin, fleshStep, NODES, RegionFrame, resolveFlesh } from './flesh';
+import { Binding, CENTRE, FleshCage, FleshParams, FleshRegion, FleshSkin, fleshStep, NODES, RegionFrame, resolveFlesh } from './flesh';
 import { qaxisY, qrotate, sub, add, V3 } from './math';
 import type { ClothMeshInput } from './rig';
 import type { Placed } from './solvers';
@@ -20,10 +21,22 @@ interface Member {
     readonly indexOf: number[];
 }
 
+/** A piece that rides on a flesh: its middle and how the cage holds it */
+function carryOf(cage: FleshCage, input: ClothMeshInput): { middle: V3; binding: Binding } {
+    const middle: V3 = [0, 0, 0];
+
+    for (const v of input.rest) for (let a = 0; a < 3; a++) middle[a] += v[a] / input.rest.length;
+
+    return { middle, binding: cage.bind([middle]) };
+}
+
 interface Carried {
     readonly input: ClothMeshInput;
     /** The region's particles whose movement it follows */
     readonly fit: number[];
+    /** The piece's middle in the region's frame at rest, and how the cage holds it there */
+    readonly middle: V3;
+    readonly binding: Binding;
 }
 
 interface Frame {
@@ -281,7 +294,7 @@ export class FleshRig {
                     const skin = new FleshSkin(cage, cage.bind(rest), rest);
 
                     regions.push({
-                        region: new FleshRegion(cage), cage, skin, rest, members, carried: ride.map(input => ({ input, fit: fitParticles(rest, input.rest) })),
+                        region: new FleshRegion(cage), cage, skin, rest, members, carried: ride.map(input => ({ input, fit: fitParticles(rest, input.rest), ...carryOf(cage, input) })),
                         anim: [], fit: null, disp: null, pivotSet: false,
                     });
                 });
@@ -300,6 +313,14 @@ export class FleshRig {
         const part = this.parts.find(p => p.params.bones.includes(bone));
 
         return part ? { name: part.name, bones: part.params.bones, layers: part.params.collidesWith, presses: part.params.presses } : null;
+    }
+
+    /** Whether any flesh is pressed by the bodies of the model it is on */
+    get wantsBody(): boolean { return this.parts.some(p => p.params.collidesWith.includes('body')); }
+
+    /** The bones of {@code names} that press into some flesh (the ones its {@code presses} lists name), which always get a shape */
+    pressers(names: readonly string[]): string[] {
+        return names.filter(name => this.parts.some(p => p.params.presses.some(pattern => matches(pattern, name))));
     }
 
     get count(): number { return this.parts.reduce((s, p) => s + p.regions.length, 0); }
@@ -469,6 +490,12 @@ export class FleshRig {
                 const carried = r.carried.find(c => c.input.key === key);
 
                 if (carried && carried.fit.length > 0) {
+                    // as the game does: the piece is moved as one by where the cage takes its middle, and turned by how the cage's surface turns there, keeping its own shape
+                    const frame = this.frameOf(r);
+                    const moved = frame && animated.length === carried.input.rest.length ? r.skin.carry(carried.binding, carried.middle, carried.input.rest, frame) : null;
+
+                    if (moved) return animated.map((v, i) => add(v, back(moved[i])));
+
                     const move: V3 = [0, 0, 0];
 
                     for (const k of carried.fit) for (let a = 0; a < 3; a++) move[a] += disp[k][a] / carried.fit.length;

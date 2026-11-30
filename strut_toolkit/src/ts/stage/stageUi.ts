@@ -12,6 +12,7 @@ import { Problem } from './stageFormat';
 import { ImageFile, imageDataUrl, matchTextures } from './textureMatch';
 import { workspaceFormat } from './workspaceFormat';
 import { createScenePanel, deleteScenePanel } from './scenePanel';
+import { attachActorPhysics, detachActorPhysics, loadScenePhysics, physicsPreviewOn, physicsStatus, setActorPhysics, setPhysicsPreview, unloadScenePhysics } from './scenePhysics';
 import { startTour } from '../tour/tourManager';
 import { loadTimelineGrouping, unloadTimelineGrouping } from './timelineGrouping';
 import { ActorPreset, freeRole, loadPresets, readFile, readFolders, writeFolders } from './actorPresets';
@@ -354,6 +355,28 @@ export function swapModelDialog(role: string): void {
     }));
 }
 
+/** Asks for a physics config (the JSON the game reads for a character) and attaches it to the role, to preview the scene with */
+export function attachPhysicsDialog(role: string): void {
+    (Blockbench as any).import({
+        resource_id: 'strut_physics_config',
+        type: 'Physics config',
+        extensions: ['json'],
+        readtype: 'text',
+    }, (files: any[]) => {
+        const file = files[0];
+
+        if (!file)
+            return;
+
+        const result = attachActorPhysics(role, String(file.name ?? 'physics.json'), String(file.content ?? ''));
+
+        if (!result.attached)
+            say('Not attached', `${file.name}: ${result.notes.join('; ')}`);
+        else if (result.notes.length > 0)
+            say('Attached', `${file.name} is attached to ${role}, but: ${result.notes.slice(0, 8).join('; ')}${result.notes.length > 8 ? '; and more' : ''}`);
+    });
+}
+
 /** Edit Actor: who the actor is for the scene (which role it is is the name of its group); with no role, asks which actor */
 export function editActorDialog(role?: string): void {
     const meta = readMeta();
@@ -398,6 +421,10 @@ function editActorDetails(meta: NonNullable<ReturnType<typeof readMeta>>, role: 
             required: { label: 'Required', type: 'checkbox', value: actor.required !== false },
             lead: { label: 'Lead role', type: 'checkbox', value: actor.lead === true },
             camera: { label: 'Camera bone', type: 'text', value: actor.camera ?? '' },
+            physicsFile: { label: 'Physics config', type: 'info', text: actor.physicsFile ? `${actor.physicsFile} (attached)` : actor.physics ? 'the physics of the model' : 'none: attach one to preview this character with its physics' },
+            attach: { label: 'Attach a physics config file...', type: 'checkbox', value: false, description: 'After saving, asks for the physics JSON of this character (the one the game reads), which says which bone does what, to preview the scene with' },
+            ...(actor.physics ? { detach: { label: 'Remove the physics config', type: 'checkbox', value: false } } : {}),
+            ...(actor.physics ? { physics: { label: 'Physics in the preview', type: 'checkbox', value: actor.physicsOn !== false, description: 'Simulates this character\'s own physics while the scene is previewed with its physics on (Strut Scenes: Preview Physics). Only for looking at the scene: nothing is exported' } } : {}),
             remove: { label: 'Remove this character', type: 'checkbox', value: false, description: 'Takes the character, its model, its textures and its keyframes out of the scene' },
         },
         onConfirm(form: any) {
@@ -419,6 +446,14 @@ function editActorDetails(meta: NonNullable<ReturnType<typeof readMeta>>, role: 
             actor.lead = form.lead === true;
             actor.camera = String(form.camera).trim();
             writeMeta(meta);
+
+            if (actor.physics) setActorPhysics(role, form.physics !== false);
+
+            if (form.detach)
+                detachActorPhysics(role);
+
+            if (form.attach)
+                setTimeout(() => attachPhysicsDialog(role), 0);
         },
     }).show();
 }
@@ -701,7 +736,13 @@ export function loadStageUi(): void {
         tour: () => startTour('scenes'),
         check: checkWorkspace,
         export: exportWorkspace,
+        physicsPreviewOn,
+        physicsStatus,
+        togglePhysicsPreview: () => setPhysicsPreview(!physicsPreviewOn()),
+        toggleActorPhysics: (role, on) => setActorPhysics(role, on),
+        attachPhysics: attachPhysicsDialog,
     });
+    loadScenePhysics();
 }
 
 /**
@@ -772,6 +813,7 @@ function animateOnly(): void {
 export function unloadStageUi(): void {
     Blockbench.removeListener('select_project', animateOnly);
     Blockbench.removeListener('load_project', animateOnly);
+    unloadScenePhysics();
     unloadTimelineGrouping();
     restoreVariables();
     deleteScenePanel();
@@ -805,6 +847,7 @@ export function createStageMenuItems(): { action: Action; menuCategory: string }
             }),
             menuCategory: 'view',
         },
+        item('strut_workspace_physics_preview', 'Strut Scenes: Preview Physics', 'waves', 'Shows or hides the physics of the characters (their own, from their models) on the scene\'s animation, to see how it changes the scene. Only a preview: nothing is exported. Shows the game\'s bed from the Pack Creator link as something the physics collides with', () => setPhysicsPreview(!physicsPreviewOn())),
         item('strut_workspace_check', 'Strut Scenes: Check the Scene', 'fact_check', 'Check the scene for what would stop an export or make it wrong', checkWorkspace),
         {
             action: new (Action as any)('strut_workspace_export', {
@@ -901,7 +944,13 @@ export async function importScene(data: ImportData): Promise<{ ok: boolean; prob
             lead: each?.lead === true || id === 'host',
             camera: typeof each?.camera === 'string' ? each.camera : '',
         }));
-        const kind = parseTemplateList([{ id: `import:${data.scene}`, name: data.scene, group: 'Opened', description: 'A scene opened from its layout', roles, clips: { naming: 'animation.{scene}.{phase}', freeClips: true } }], 'import').templates[0];
+        /* A scene whose settings name a kind the mod has (its type) opens as that kind, so its roles, its clips and what it still needs are the kind's; only a scene of no known kind is
+           opened as one of its own made from the layout */
+        await registry.refreshFolders(storage());
+
+        const wanted = typeof layout.settings?.type === 'string' ? layout.settings.type : '';
+        const known = wanted === '' ? undefined : registry.list().map(entry => entry.template).find(template => template.settings?.type === wanted || template.id.endsWith(`:${wanted}`));
+        const kind = known ?? parseTemplateList([{ id: `import:${data.scene}`, name: data.scene, group: 'Opened', description: 'A scene opened from its layout', roles, clips: { naming: 'animation.{scene}.{phase}', freeClips: true } }], 'import').templates[0];
 
         if (kind) {
             const opened = metaOrNew(data.scene, namespace);

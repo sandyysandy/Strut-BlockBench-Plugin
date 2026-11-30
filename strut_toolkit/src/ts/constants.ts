@@ -44,8 +44,6 @@ export const PROPERTY_PHYSICS = 'strut_physics';
 /** The model's skeleton id (such as mymod:creature_a): the rig it is built on, written into the model and into the animation files made for it */
 /** The workspace's own data (the scene, the actors' skeletons and roles, the animations' tags) as JSON: what Blockbench has nowhere else to keep */
 export const PROPERTY_STAGE = 'strut_stage';
-/** The bed reference's settings (whether it is shown, what for, which bed) as JSON: kept with the project, never exported */
-export const PROPERTY_BED = 'strut_bed';
 export const PROPERTY_SKELETON_ID = 'strut_skeleton_id';
 
 /**

@@ -4,6 +4,7 @@ import { RawBinaryModel } from '../binary/model';
 import { decodeSkeletonId, SKELETON_SECTION } from '../binary/skeletonId';
 import { StringTable } from '../binary/writer';
 import { PROPERTY_STAGE } from '../constants';
+import { decodePhysicsSection, PHYSICS_SECTION } from '../physics/config';
 import { addChannelsToAnimation, buildClip, buildEvents } from '../strutAnimationCodec';
 import { buildProjectFromModel } from '../strutCodec';
 import { prettyName } from './prettyName';
@@ -52,6 +53,12 @@ export interface ActorMeta {
     group?: string;
     /** The character (a model id such as mymod:ava) whose own file this actor's clips go into, instead of the skeleton's: set when a scene was opened from a character's file */
     character?: string;
+    /** The physics of the actor's model as text, kept only so the scene can be previewed with it: never exported, never written to the layout */
+    physics?: string;
+    /** Whether the preview simulates this actor's physics (default yes, when it has any): a preview setting, which no file carries */
+    physicsOn?: boolean;
+    /** The name of the file the physics was attached from, for the panel to show */
+    physicsFile?: string;
 }
 
 export interface AnimationMeta {
@@ -200,13 +207,21 @@ export function addActor(role: string, skeleton: string, model: RawBinaryModel, 
     const loaded = loadModelInto(group, model, images);
     const meta = metaOrNew(String((Project as any).name || 'scene'), '');
 
-    meta.actors[role] = { skeleton, model: modelName, pivots: loaded.pivots, textures: loaded.textures, group: group.uuid, ...extra };
+    meta.actors[role] = { skeleton, model: modelName, pivots: loaded.pivots, textures: loaded.textures, group: group.uuid, ...physicsOf(model), ...extra };
     meta.namespace = meta.namespace || skeleton.slice(0, skeleton.indexOf(':'));
     meta.scene = meta.scene === 'scene' || meta.scene === '' ? sceneNameOf(String((Project as any).name || 'scene')) : meta.scene;
     writeMeta(meta);
     (Canvas as any).updateAll?.();
 
     return group;
+}
+
+/** The physics a model carries, as an actor keeps it for the preview (nothing, for a model with none) */
+function physicsOf(model: RawBinaryModel): { physics?: string } {
+    const section = model.extensions?.get(PHYSICS_SECTION);
+    const text = section ? decodePhysicsSection(section) : '';
+
+    return text.trim() === '' ? {} : { physics: text };
 }
 
 function checkSkeleton(model: RawBinaryModel, skeleton: string, modelName: string): void {
@@ -276,6 +291,8 @@ export function swapActorModel(role: string, model: RawBinaryModel, modelName: s
     const loaded = loadModelInto(group, model, images);
 
     data.model = modelName;
+    delete data.physics;
+    Object.assign(data, physicsOf(model));
     data.pivots = loaded.pivots;
     data.textures = loaded.textures;
     writeMeta(meta);
@@ -326,6 +343,12 @@ export interface ActorRow {
     readonly visible: boolean;
     readonly lead: boolean;
     readonly required: boolean;
+    /** Whether the actor's model has physics the preview can run */
+    readonly hasPhysics: boolean;
+    /** The file the physics config came from, if it was attached */
+    readonly physicsFile: string;
+    /** Whether the preview runs it (when the preview is on) */
+    readonly physicsOn: boolean;
 }
 
 export function actorRows(): ActorRow[] {
@@ -339,6 +362,9 @@ export function actorRows(): ActorRow[] {
         visible: group.visibility !== false,
         lead: meta?.actors[role]?.lead === true,
         required: meta?.actors[role]?.required !== false,
+        hasPhysics: (meta?.actors[role]?.physics ?? '') !== '',
+        physicsFile: meta?.actors[role]?.physicsFile ?? '',
+        physicsOn: meta?.actors[role]?.physicsOn !== false,
     }));
 }
 

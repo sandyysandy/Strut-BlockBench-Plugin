@@ -1582,8 +1582,26 @@ export interface RegionFrame {
 }
 
 /** Every vertex of a region's meshes, following its cage: the cage's blend, the swing turned about the pivot, the stretch that keeps the volume, and the pair's plane */
+interface SkinState {
+    readonly region: FleshRegion;
+    readonly p: FleshParams;
+    readonly turn: number[] | null;
+    readonly stretch: number[] | null;
+    readonly plane: boolean;
+    readonly px: number; readonly py: number; readonly pz: number;
+    readonly nx: number; readonly ny: number; readonly nz: number;
+    readonly allow: number;
+    readonly edge: number;
+    /** The lump's swing in the region's frame */
+    readonly m: readonly number[];
+}
+
 export class FleshSkin {
     private readonly smoothed = new Float64Array(NODES * 3);
+    /** The cage's surface as the mesh is moved, and how its normals have turned from rest: what the carried pieces are turned by */
+    private readonly cageMoved = new Float64Array(SURFACE * 3);
+    private readonly cageNormals = new Float64Array(SURFACE * 3);
+    private state: SkinState | null = null;
 
     constructor(readonly cage: FleshCage, readonly binding: Binding, readonly rest: readonly V3[]) {}
 
@@ -1679,26 +1697,39 @@ export class FleshSkin {
             }
         }
 
+        this.state = { region, p, turn, stretch, plane, px, py, pz, nx, ny, nz, allow, edge, m };
+        this.shade();
+
         const out: V3[] = [];
-        const centre = cage.centre;
-        const pivot = cage.pivot;
+        const moved = [0, 0, 0, 0, 0, 0];
 
         for (let k = 0; k < this.rest.length; k++) {
-            const [qx, qy, qz] = this.rest[k];
-            let sx = 0; let sy = 0; let sz = 0;
+            this.point(this.rest[k][0], this.rest[k][1], this.rest[k][2], this.binding, k, moved);
+            out.push(frame.toWorld([moved[0], moved[1], moved[2]]));
+        }
 
-            for (let j = this.binding.start[k]; j < this.binding.start[k + 1]; j++) {
-                const node = this.binding.node[j] * 3;
-                const w = this.binding.weight[j];
+        return out;
+    }
 
-                sx += this.smoothed[node] * w; sy += this.smoothed[node + 1] * w; sz += this.smoothed[node + 2] * w;
-            }
+    /**
+     * The shading: the cage's own surface moved as the mesh is (the blend, the turn and the stretch at each node), its normals against those at rest. The mesh is moved
+     * smoothly by the cage, so its faces turn as the cage's do
+     */
+    private shade(): void {
+        const state = this.state;
 
-            const s = this.binding.surface[k];
-            const soft = this.binding.softness[k];
-            let dx = sx * s + this.smoothed[c] * (1 - s);
-            let dy = sy * s + this.smoothed[c + 1] * (1 - s);
-            let dz = sz * s + this.smoothed[c + 2] * (1 - s);
+        if (!state) return;
+
+        const cage = this.cage;
+        const centre = cage.centre;
+        const pivot = cage.pivot;
+        const { turn, stretch, m, p } = state;
+
+        for (let i = 0; i < SURFACE; i++) {
+            const at = i * 3;
+            const qx = cage.rest[at]; const qy = cage.rest[at + 1]; const qz = cage.rest[at + 2];
+            const soft = 1 - cage.anchor[i];
+            let dx = this.smoothed[at]; let dy = this.smoothed[at + 1]; let dz = this.smoothed[at + 2];
 
             if (turn) {
                 const rx = qx - pivot[0]; const ry = qy - pivot[1]; const rz = qz - pivot[2];
@@ -1717,49 +1748,163 @@ export class FleshSkin {
                 dz += (stretch[6] * rx + stretch[7] * ry + stretch[8] * rz) * soft;
             }
 
-            if (region.dressed) {
-                const rx = qx - centre[0]; const ry = qy - centre[1]; const rz = qz - centre[2];
-                const length = Math.sqrt(rx * rx + ry * ry + rz * rz);
-
-                if (length > 1e-9) {
-                    const outward = (dx * rx + dy * ry + dz * rz) / length;
-                    const room = 0.15 * cage.limit;
-
-                    if (outward > room) {
-                        const back = (outward - room) / length;
-
-                        dx -= rx * back; dy -= ry * back; dz -= rz * back;
-                    }
-                }
-            }
-
-            if (plane) {
-                const past = (qx + dx - px) * nx + (qy + dy - py) * ny + (qz + dz - pz) * nz - allow;
-
-                if (past > 0) {
-                    const kept = past < 2 * edge ? past - past * past / (4 * edge) : edge;
-                    const flattened = past - kept;
-
-                    dx -= nx * flattened; dy -= ny * flattened; dz -= nz * flattened;
-
-                    let ox = qx + dx - px; let oy = qy + dy - py; let oz = qz + dz - pz;
-                    const normal = ox * nx + oy * ny + oz * nz;
-
-                    ox -= normal * nx; oy -= normal * ny; oz -= normal * nz;
-
-                    const radial = Math.sqrt(ox * ox + oy * oy + oz * oz);
-
-                    if (radial > 1e-9) {
-                        const rim = p.rim * flattened / radial;
-
-                        dx += ox * rim; dy += oy * rim; dz += oz * rim;
-                    }
-                }
-            }
-
-            out.push(frame.toWorld([dx * p.weight, dy * p.weight, dz * p.weight]));
+            this.cageMoved[at] = qx + dx * p.weight;
+            this.cageMoved[at + 1] = qy + dy * p.weight;
+            this.cageMoved[at + 2] = qz + dz * p.weight;
         }
 
-        return out;
+        FleshGeometry.get().normals(this.cageMoved, this.cageNormals);
+
+        for (let i = 0; i < SURFACE * 3; i++) this.cageNormals[i] -= cage.restNormals[i];
+    }
+
+    /**
+     * Where the point {@code (qx, qy, qz)} of the region (its frame, at rest), bound to the cage by entry {@code k} of {@code binding}, is moved this frame and how the normal
+     * there turns, both in the region's frame, into {@code out}: the cage's blend, the swing turned about the base, the stretch that keeps the volume, a top's hold when
+     * dressed, and the pair's plane (the game's {@code FleshInstance.displace})
+     */
+    private point(qx: number, qy: number, qz: number, binding: Binding, k: number, out: number[]): void {
+        const state = this.state!;
+        const { region, p, turn, stretch, plane, px, py, pz, nx, ny, nz, allow, edge, m } = state;
+        const cage = this.cage;
+        const centre = cage.centre;
+        const pivot = cage.pivot;
+        const c = CENTRE * 3;
+        let sx = 0; let sy = 0; let sz = 0; let tx = 0; let ty = 0; let tz = 0;
+
+        for (let j = binding.start[k]; j < binding.start[k + 1]; j++) {
+            const node = binding.node[j] * 3;
+            const w = binding.weight[j];
+
+            sx += this.smoothed[node] * w; sy += this.smoothed[node + 1] * w; sz += this.smoothed[node + 2] * w;
+            tx += this.cageNormals[node] * w; ty += this.cageNormals[node + 1] * w; tz += this.cageNormals[node + 2] * w;
+        }
+
+        const s = binding.surface[k];
+        const soft = binding.softness[k];
+        let dx = sx * s + this.smoothed[c] * (1 - s);
+        let dy = sy * s + this.smoothed[c + 1] * (1 - s);
+        let dz = sz * s + this.smoothed[c + 2] * (1 - s);
+
+        if (turn) {
+            const rx = qx - pivot[0]; const ry = qy - pivot[1]; const rz = qz - pivot[2];
+            const held = Math.min(1, 2 * soft);
+
+            dx += (turn[0] * rx + turn[1] * ry + turn[2] * rz - rx) * held - m[0] * soft;
+            dy += (turn[3] * rx + turn[4] * ry + turn[5] * rz - ry) * held - m[1] * soft;
+            dz += (turn[6] * rx + turn[7] * ry + turn[8] * rz - rz) * held - m[2] * soft;
+        }
+
+        if (stretch) {
+            const rx = qx - centre[0]; const ry = qy - centre[1]; const rz = qz - centre[2];
+
+            dx += (stretch[0] * rx + stretch[1] * ry + stretch[2] * rz) * soft;
+            dy += (stretch[3] * rx + stretch[4] * ry + stretch[5] * rz) * soft;
+            dz += (stretch[6] * rx + stretch[7] * ry + stretch[8] * rz) * soft;
+        }
+
+        if (region.dressed) {
+            const rx = qx - centre[0]; const ry = qy - centre[1]; const rz = qz - centre[2];
+            const length = Math.sqrt(rx * rx + ry * ry + rz * rz);
+
+            if (length > 1e-9) {
+                const outward = (dx * rx + dy * ry + dz * rz) / length;
+                const room = 0.15 * cage.limit;
+
+                if (outward > room) {
+                    const back = (outward - room) / length;
+
+                    dx -= rx * back; dy -= ry * back; dz -= rz * back;
+                }
+            }
+        }
+
+        if (plane) {
+            const past = (qx + dx - px) * nx + (qy + dy - py) * ny + (qz + dz - pz) * nz - allow;
+
+            if (past > 0) {
+                const kept = past < 2 * edge ? past - past * past / (4 * edge) : edge;
+                const flattened = past - kept;
+
+                dx -= nx * flattened; dy -= ny * flattened; dz -= nz * flattened;
+
+                let ox = qx + dx - px; let oy = qy + dy - py; let oz = qz + dz - pz;
+                const normal = ox * nx + oy * ny + oz * nz;
+
+                ox -= normal * nx; oy -= normal * ny; oz -= normal * nz;
+
+                const radial = Math.sqrt(ox * ox + oy * oy + oz * oz);
+
+                if (radial > 1e-9) {
+                    const rim = p.rim * flattened / radial;
+
+                    dx += ox * rim; dy += oy * rim; dz += oz * rim;
+                }
+            }
+        }
+
+        out[0] = dx * p.weight; out[1] = dy * p.weight; out[2] = dz * p.weight;
+        out[3] = tx; out[4] = ty; out[5] = tz;
+    }
+
+    /**
+     * A carried piece (a small part riding on a larger soft one) as the game moves it, after {@link displacements} has been called this step: moved as one by where the cage takes its middle, and
+     * turned about the middle by how the cage's surface turns there (the least turn that takes the normal at rest to the one now). The piece keeps its own shape, and sits on the
+     * surface the way a thing stuck on it does
+     *
+     * @param binding The piece's middle bound to the cage (one entry)
+     * @param middle The piece's middle in the region's frame at rest
+     * @param pieceRest The piece's vertices in the region's frame at rest
+     * @returns each vertex's displacement, world; null before the first step
+     */
+    carry(binding: Binding, middle: V3, pieceRest: readonly V3[], frame: RegionFrame): V3[] | null {
+        if (!this.state) return null;
+
+        const cage = this.cage;
+        const moved = [0, 0, 0, 0, 0, 0];
+
+        this.point(middle[0], middle[1], middle[2], binding, 0, moved);
+
+        // the normal at rest about the middle, and the same turned
+        let rx = 0; let ry = 0; let rz = 0;
+
+        for (let j = binding.start[0]; j < binding.start[1]; j++) {
+            const node = binding.node[j] * 3;
+            const w = binding.weight[j];
+
+            rx += cage.restNormals[node] * w; ry += cage.restNormals[node + 1] * w; rz += cage.restNormals[node + 2] * w;
+        }
+
+        let turn = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        const restLength = Math.sqrt(rx * rx + ry * ry + rz * rz);
+
+        if (restLength > 1e-9) {
+            rx /= restLength; ry /= restLength; rz /= restLength;
+
+            let ux = rx + moved[3]; let uy = ry + moved[4]; let uz = rz + moved[5];
+            const nowLength = Math.sqrt(ux * ux + uy * uy + uz * uz);
+
+            if (nowLength > 1e-9) {
+                ux /= nowLength; uy /= nowLength; uz /= nowLength;
+
+                // the least turn from one to the other: about their cross product, by the angle between them
+                const ax = ry * uz - rz * uy;
+                const ay = rz * ux - rx * uz;
+                const az = rx * uy - ry * ux;
+                const sin = Math.sqrt(ax * ax + ay * ay + az * az);
+                const cos = rx * ux + ry * uy + rz * uz;
+
+                if (sin > 1e-9) turn = rotationAbout(ax / sin, ay / sin, az / sin, Math.atan2(sin, cos));
+            }
+        }
+
+        return pieceRest.map((q): V3 => {
+            const ox = q[0] - middle[0]; const oy = q[1] - middle[1]; const oz = q[2] - middle[2];
+            const dx = moved[0] + (turn[0] - 1) * ox + turn[1] * oy + turn[2] * oz;
+            const dy = moved[1] + turn[3] * ox + (turn[4] - 1) * oy + turn[5] * oz;
+            const dz = moved[2] + turn[6] * ox + turn[7] * oy + (turn[8] - 1) * oz;
+
+            return frame.toWorld([dx, dy, dz]);
+        });
     }
 }
