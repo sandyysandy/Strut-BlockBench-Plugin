@@ -29,7 +29,6 @@ import { checkPhysics, starterPhysics } from './physics/config';
 import { History } from './physics/history';
 import { shownInEditor } from './physics/shown';
 import { readWrap, WrapParams, WrapSolver } from './physics/wrap';
-import { across, ApertureParams, ApertureState, easeRing, measure, readAperture, restState, stateActive } from './physics/aperture';
 import { CSS } from './physicsPanels';
 import { windowComponent, WINDOWS } from './physicsComponents';
 
@@ -731,135 +730,6 @@ export class WrapView {
     }
 }
 
-/** The apertures section of a physics document: its entries by bone name, as the game reads them */
-export function aperturesOf(doc: Doc): Map<string, ApertureParams> {
-    const out = new Map<string, ApertureParams>();
-
-    if (doc && typeof doc.apertures === 'object' && doc.apertures !== null && !Array.isArray(doc.apertures)) {
-        for (const [name, value] of Object.entries(doc.apertures)) {
-            if (typeof value === 'object' && value !== null && !Array.isArray(value)) out.set(name, readAperture(value as Record<string, any>));
-        }
-    }
-
-    return out;
-}
-
-/**
- * The bones that are rings round an opening, as the game does it: each is stretched across to the width of what another character puts through it and moved to the
- * middle of it. Scales and moves the bone's own scene object, and puts it back at the next frame
- */
-export class RingView {
-    private readonly states = new Map<string, ApertureState>();
-    private readonly written = new Map<any, { position: any; scale: any; atPosition: any; atScale: any }>();
-
-    constructor(private readonly group: any, private readonly rings: ReadonlyMap<string, ApertureParams>) {
-        for (const name of rings.keys()) this.states.set(name, restState());
-    }
-
-    get active(): boolean {
-        return this.rings.size > 0;
-    }
-
-    release(force: boolean): void {
-        for (const [object, w] of this.written) {
-            if (force || object.scale.equals(w.atScale)) object.scale.copy(w.scale);
-            if (force || object.position.equals(w.atPosition)) object.position.copy(w.position);
-        }
-
-        this.written.clear();
-    }
-
-    reset(): void {
-        for (const name of this.states.keys()) this.states.set(name, restState());
-    }
-
-    step(seconds: number, others: readonly Placed[], weights?: ReadonlyMap<string, number>): void {
-        withScope(this.group, () => {
-            const THREE = G.THREE;
-
-            G.Project?.model_3d?.updateMatrixWorld(true);
-
-            for (const [name, base] of this.rings) {
-                const bone = groups().find(g => g.name === name);
-                const object = bone?.mesh;
-
-                if (!object) continue;
-
-                const state = this.states.get(name)!;
-                const params: ApertureParams = { ...base, weight: base.weight * (weights?.get(name) ?? 1) };
-
-                if (params.weight <= 0) {
-                    this.states.set(name, restState());
-
-                    continue;
-                }
-
-                const origin = new THREE.Vector3();
-                const orientation = new THREE.Quaternion();
-
-                object.matrixWorld.decompose(origin, orientation, new THREE.Vector3());
-                origin.divideScalar(U);
-
-                const turn = (x: number, y: number, z: number): V3 => {
-                    const v = new THREE.Vector3(x, y, z).applyQuaternion(orientation);
-
-                    return [v.x, v.y, v.z];
-                };
-                const middle = turn(params.centre[0], params.centre[1], params.centre[2]);
-                const centre: V3 = [origin.x + middle[0], origin.y + middle[1], origin.z + middle[2]];
-                const unit = (axis: number): V3 => turn(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0);
-                const u = unit(across(params, 0));
-                const v = unit(across(params, 1));
-                const measured = others.length > 0 && params.collidesWith.length > 0 ? measure(others, centre, u, v, params.reach) : null;
-
-                easeRing(state, params, measured, seconds);
-
-                if (!stateActive(state)) continue;
-
-                const w = params.weight;
-                const su = 1 + (state.scaleU - 1) * w;
-                const sv = 1 + (state.scaleV - 1) * w;
-                const along = Math.pow(su * sv, -0.5 * params.keep);
-                const scale = [object.scale.x, object.scale.y, object.scale.z];
-
-                scale[across(params, 0)] *= su;
-                scale[across(params, 1)] *= sv;
-                scale[params.axis] *= along;
-
-                const move = [0, 0, 0];
-
-                move[across(params, 0)] = state.shiftU;
-                move[across(params, 1)] = state.shiftV;
-
-                const shift = turn(move[0], move[1], move[2]);
-                const target = new THREE.Vector3((origin.x + shift[0] * w) * U, (origin.y + shift[1] * w) * U, (origin.z + shift[2] * w) * U);
-
-                object.parent?.updateMatrixWorld(true);
-                target.applyMatrix4(new THREE.Matrix4().copy(object.parent.matrixWorld).invert());
-
-                const held = { position: object.position.clone(), scale: object.scale.clone(), atPosition: null as any, atScale: null as any };
-
-                object.scale.set(scale[0], scale[1], scale[2]);
-                object.position.copy(target);
-                held.atPosition = object.position.clone();
-                held.atScale = object.scale.clone();
-                this.written.set(object, held);
-                object.updateMatrixWorld(true);
-            }
-        });
-    }
-
-    dispose(): void {
-        try {
-            withScope(this.group, () => {
-                this.release(true);
-                G.Project?.model_3d?.updateMatrixWorld(true);
-            });
-        }
-        catch { /* the project is closing */ }
-    }
-}
-
 /**
  * The physics of one actor of a scene, run for the preview only: its own rig over its own bones (an actor is one model, whatever the bones of the others are called), driven
  * by the scene's animation as it is shown. Nothing here is kept in the project or exported
@@ -868,7 +738,6 @@ export class ActorSimulation {
     private readonly rig: PhysicsRig;
     private readonly cloth = new ClothView();
     private readonly wrap: WrapView;
-    private readonly rings: RingView;
     /** What was written to each bone last frame, and what it was before: put back at the next frame unless the animation has already replaced it */
     private readonly written = new Map<any, { before: { q: any; s: any }; q: any; s: any }>();
 
@@ -877,7 +746,6 @@ export class ActorSimulation {
 
     constructor(private readonly group: any, readonly text: string) {
         this.wrap = new WrapView(group, wrapsOf(readDoc(text)));
-        this.rings = new RingView(group, aperturesOf(readDoc(text)));
         this.source = withScope(group, () => clothSource());
         this.rig = withScope(group, () => new PhysicsRig(
             groups().map(g => ({ name: g.name as string, parent: groupName(g.parent) })),
@@ -914,9 +782,6 @@ export class ActorSimulation {
      * @param draw Whether the soft parts are drawn (false for the frames of a run-up that are never seen)
      */
     step(seconds: number, shapes: readonly Placed[], others: readonly Placed[] = [], draw = true): void {
-        // the rings were written after the rest, so they are put back first
-        this.rings.release(false);
-
         withScope(this.group, () => {
             this.release(false);
             G.Project?.model_3d?.updateMatrixWorld(true);
@@ -945,7 +810,6 @@ export class ActorSimulation {
             if (draw) this.cloth.draw(this.rig, this.source);
         });
 
-        if (this.rings.active) this.rings.step(seconds, others);
         if (this.wrap.active) this.wrap.step(seconds, others, shapes);
     }
 
@@ -956,7 +820,6 @@ export class ActorSimulation {
 
     /** Leaves the drawing of the soft parts, for as long as the physics is not being run (the animation's own pose is shown instead) */
     suspend(): void {
-        this.rings.release(false);
         this.written.clear();
         this.cloth.remove();
         this.wrap.dispose();
@@ -966,7 +829,6 @@ export class ActorSimulation {
     reset(): void {
         this.rig.reset();
         this.wrap.reset();
-        this.rings.reset();
     }
 
     /** This character's own body shapes at the pose it was last stepped to (blocks), for the other characters' parts to press on */
@@ -976,8 +838,6 @@ export class ActorSimulation {
 
     /** Takes the physics off the actor: its bones as the animation has them, its own meshes shown again */
     dispose(): void {
-        this.rings.dispose();
-
         try {
             withScope(this.group, () => this.release(true));
             this.cloth.remove();
