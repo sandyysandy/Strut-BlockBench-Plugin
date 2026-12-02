@@ -15097,7 +15097,9 @@ const MAX_DIM = 64;
 const MIN_EXTENT = 1.0;
 const f32 = Math.fround;
 class MeshSdf {
-    constructor(ox, oy, oz, cell, nx, ny, nz, value, band) {
+    constructor(ox, oy, oz, cell, nx, ny, nz, value, band, 
+    /** The triangles the field was made from (nine numbers each, the field's space), for the exact distance a few points ask for */
+    triangles = new Float32Array(0)) {
         this.ox = ox;
         this.oy = oy;
         this.oz = oz;
@@ -15107,6 +15109,7 @@ class MeshSdf {
         this.nz = nz;
         this.value = value;
         this.band = band;
+        this.triangles = triangles;
         const ex = f32((nx - 1) * cell * 0.5);
         const ey = f32((ny - 1) * cell * 0.5);
         const ez = f32((nz - 1) * cell * 0.5);
@@ -15117,6 +15120,55 @@ class MeshSdf {
     }
     get nodes() {
         return this.value.length;
+    }
+    /**
+     * The signed distance at a bone-local point, measured on the triangles themselves wherever the grid is within two cells of the surface (the game's
+     * {@code closeDistance}): the grid is too coarse for a thin part. Inside is told by rays along the three axes, two of three crossing the surface an odd number of
+     * times. For a few points (the bones of a wrap), not for every vertex
+     */
+    closeDistance(x, y, z) {
+        const grid = this.distance(x, y, z);
+        const count = this.triangles.length / 9;
+        if (count === 0 || Math.abs(grid) > 2 * this.cell)
+            return grid;
+        const t = this.triangles;
+        let best = Number.MAX_VALUE;
+        for (let tri = 0; tri < count; tri++) {
+            const b = tri * 9;
+            best = Math.min(best, closestPoint2(x, y, z, t[b], t[b + 1], t[b + 2], t[b + 3], t[b + 4], t[b + 5], t[b + 6], t[b + 7], t[b + 8]));
+        }
+        const d = Math.sqrt(best);
+        const inside = this.crossings(x, y, z, 0) + this.crossings(x, y, z, 1) + this.crossings(x, y, z, 2) >= 2;
+        return f32(inside ? -d : d);
+    }
+    /** 1 if a ray from the point along {@code +axis} crosses the surface an odd number of times, else 0 (nudged off edges and corners as the grid's rays are) */
+    crossings(x, y, z, axis) {
+        const u = (axis + 1) % 3;
+        const v = (axis + 2) % 3;
+        const p = [x, y, z];
+        const pu = p[u] + this.cell * 0.0173;
+        const pv = p[v] + this.cell * 0.0291;
+        const t = this.triangles;
+        let hits = 0;
+        for (let b = 0; b < t.length; b += 9) {
+            const u0 = t[b + u];
+            const u1 = t[b + 3 + u];
+            const u2 = t[b + 6 + u];
+            const v0 = t[b + v];
+            const v1 = t[b + 3 + v];
+            const v2 = t[b + 6 + v];
+            const area = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
+            if (Math.abs(area) < 1e-12)
+                continue;
+            const w0 = ((u1 - pu) * (v2 - pv) - (u2 - pu) * (v1 - pv)) / area;
+            const w1 = ((u2 - pu) * (v0 - pv) - (u0 - pu) * (v2 - pv)) / area;
+            const w2 = 1 - w0 - w1;
+            if (w0 < 0 || w1 < 0 || w2 < 0)
+                continue;
+            if (w0 * t[b + axis] + w1 * t[b + 3 + axis] + w2 * t[b + 6 + axis] > p[axis])
+                hits++;
+        }
+        return hits & 1;
     }
     /** The signed distance at a bone-local point, the band when it is outside the grid */
     distance(x, y, z) {
@@ -15236,7 +15288,7 @@ function buildMeshSdf(triangles, count, band = BAND, maxDim = MAX_DIM) {
         const d = Math.sqrt(dist2[i]);
         value[i] = votes[i] >= 2 ? -d : d;
     }
-    return new MeshSdf(ox, oy, oz, cell, nx, ny, nz, value, band);
+    return new MeshSdf(ox, oy, oz, cell, nx, ny, nz, value, band, triangles.slice(0, count * 9));
 }
 function nearest(t, count, ox, oy, oz, cell, nx, ny, nz, band, dist2) {
     const origin = [ox, oy, oz];
@@ -16725,6 +16777,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   STEP: () => (/* binding */ STEP),
 /* harmony export */   SpringState: () => (/* binding */ SpringState),
 /* harmony export */   chainStep: () => (/* binding */ chainStep),
+/* harmony export */   closeDistance: () => (/* binding */ closeDistance),
 /* harmony export */   pushOut: () => (/* binding */ pushOut),
 /* harmony export */   signedDistance: () => (/* binding */ signedDistance),
 /* harmony export */   springStep: () => (/* binding */ springStep)
@@ -16948,6 +17001,19 @@ function signedDistance(s, x, gradient) {
         }
     }
     return Number.MAX_VALUE;
+}
+/** How far {@code x} is outside the shape (negative inside), with a mesh measured on its triangles near its surface: the game's {@code Collider.closeDistance} */
+function closeDistance(s, x) {
+    if (s.shape !== 'mesh')
+        return signedDistance(s, x, [0, 0, 0]);
+    const sdf = s.sdf;
+    if (!sdf)
+        return Number.MAX_VALUE;
+    const m = s.axes;
+    const dx = x[0] - s.q[0];
+    const dy = x[1] - s.q[1];
+    const dz = x[2] - s.q[2];
+    return sdf.closeDistance(dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2]);
 }
 /** If a ball of {@code r} at {@code x} is inside the shape, moves it to the nearest place it just touches and returns true */
 function pushOut(s, x, r) {
@@ -17176,6 +17242,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   easeOffset: () => (/* binding */ easeOffset),
 /* harmony export */   readWrap: () => (/* binding */ readWrap),
 /* harmony export */   smoothRow: () => (/* binding */ smoothRow),
+/* harmony export */   wrapOutward: () => (/* binding */ wrapOutward),
 /* harmony export */   wrapPush: () => (/* binding */ wrapPush),
 /* harmony export */   wrapsBone: () => (/* binding */ wrapsBone)
 /* harmony export */ });
@@ -17214,32 +17281,96 @@ function readWrap(value) {
 function wrapsBone(params, name) {
     return params.bones.some(p => (0,_autoColliders__WEBPACK_IMPORTED_MODULE_0__.matches)(p, name)) || params.rows.some(row => row.includes(name));
 }
+/** The most steps a bone is walked out of the shapes in */
+const STEPS = 32;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /**
- * How far to move {@code point} to be at least {@code margin} outside every shape: out along the way off the nearest one, by how far inside (or near) it is, as the
- * game's {@code WrapSolver.push}. Returns the move, or null when nothing is near. Everything is in one space (blocks)
+ * The way each bone gives way (the game's {@code WrapSolver.outward}): out from the middle of all the bones, across the opening rather than along the way into it, so a
+ * row on one side goes to that side and the ends of the rows go along the opening; a ring of bones round a part put through it. The opening's plane is the one the
+ * rows lie in: along the rows, and across from one row to the next
+ *
+ * @param rows Chains of indices into {@code points}, in order along a row
  */
-function wrapPush(shapes, point, margin, reach, maxMove) {
-    let best = Number.MAX_VALUE;
-    const g = [0, 0, 0];
-    const bestGradient = [0, 0, 0];
-    for (const shape of shapes) {
-        const d = (0,_solvers__WEBPACK_IMPORTED_MODULE_1__.signedDistance)(shape, point, g);
-        if (d < best) {
-            best = d;
-            bestGradient[0] = g[0];
-            bestGradient[1] = g[1];
-            bestGradient[2] = g[2];
+function wrapOutward(points, rows) {
+    const n = points.length;
+    const centre = [0, 0, 0];
+    for (const p of points)
+        for (let a = 0; a < 3; a++)
+            centre[a] += p[a] / n;
+    const usable = rows.filter(r => r.length > 0);
+    const mean = (row) => {
+        const m = [0, 0, 0];
+        for (const i of row)
+            for (let a = 0; a < 3; a++)
+                m[a] += points[i][a] / row.length;
+        return m;
+    };
+    const across = [0, 0, 0];
+    const along = [0, 0, 0];
+    if (usable.length >= 2) {
+        const first = mean(usable[0]);
+        const last = mean(usable[usable.length - 1]);
+        for (let a = 0; a < 3; a++)
+            across[a] = first[a] - last[a];
+    }
+    for (const row of usable) {
+        if (row.length < 2)
+            continue;
+        const d = [0, 0, 0];
+        for (let a = 0; a < 3; a++)
+            d[a] = points[row[row.length - 1]][a] - points[row[0]][a];
+        const sign = dot(d, along) < 0 ? -1 : 1;
+        for (let a = 0; a < 3; a++)
+            along[a] += d[a] * sign;
+    }
+    // the way into the opening, which a bone does not give way along
+    const into = [along[1] * across[2] - along[2] * across[1], along[2] * across[0] - along[0] * across[2], along[0] * across[1] - along[1] * across[0]];
+    const intoLength = Math.sqrt(dot(into, into));
+    return points.map((p, i) => {
+        let o = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]];
+        if (intoLength > 1e-12) {
+            const k = dot(o, into) / (intoLength * intoLength);
+            for (let a = 0; a < 3; a++)
+                o[a] -= into[a] * k;
+        }
+        let l = Math.sqrt(dot(o, o));
+        // a bone at the very middle goes across, to its own row's side
+        if (l < 1e-9) {
+            let side = 1;
+            usable.forEach((row, r) => { if (row.includes(i))
+                side = r < usable.length / 2 ? 1 : -1; });
+            o = [across[0] * side, across[1] * side, across[2] * side];
+            l = Math.sqrt(dot(o, o));
+            if (l < 1e-12) {
+                o = [0, 1, 0];
+                l = 1;
+            }
+        }
+        return [o[0] / l, o[1] / l, o[2] / l];
+    });
+}
+/**
+ * How far to move {@code point} along {@code direction} for it to be {@code margin} outside every shape (the game's {@code WrapSolver.push}): walked out a step at a
+ * time, each step as long as the point is inside (or short of the margin). Returns the move, or null when it is not moved. Everything is in one space (blocks)
+ */
+function wrapPush(shapes, point, direction, margin, maxMove) {
+    if (shapes.length === 0)
+        return null;
+    let t = 0;
+    for (let step = 0; step < STEPS; step++) {
+        const at = [point[0] + direction[0] * t, point[1] + direction[1] * t, point[2] + direction[2] * t];
+        let d = Number.MAX_VALUE;
+        for (const shape of shapes)
+            d = Math.min(d, (0,_solvers__WEBPACK_IMPORTED_MODULE_1__.closeDistance)(shape, at));
+        if (d >= margin - 1e-6)
+            break;
+        t += Math.max(margin - d, 1e-4);
+        if (t >= maxMove) {
+            t = maxMove;
+            break;
         }
     }
-    if (best >= margin || best > reach)
-        return null;
-    const length = Math.hypot(bestGradient[0], bestGradient[1], bestGradient[2]);
-    if (length < 1e-9)
-        return null;
-    const move = Math.min(maxMove, margin - best);
-    if (move <= 0)
-        return null;
-    return [bestGradient[0] / length * move, bestGradient[1] / length * move, bestGradient[2] / length * move];
+    return t > 0 ? [direction[0] * t, direction[1] * t, direction[2] * t] : null;
 }
 /** Pulls each push in a row toward the mean of its neighbours' when that is the bigger; it never lowers a bone's own push. {@code moves} is by bone index, {@code row} the indices in order */
 function smoothRow(moves, row, smooth) {
@@ -17319,10 +17450,13 @@ class WrapSolver {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));
             const index = new Map(names.map((n, i) => [n, i]));
             const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer));
-            const moves = names.map(n => { var _a; return (_a = (present.length > 0 ? wrapPush(present, positions.get(n), params.margin, params.reach, params.maxMove) : null)) !== null && _a !== void 0 ? _a : [0, 0, 0]; });
-            for (const row of params.rows) {
-                smoothRow(moves, row.filter(n => index.has(n)).map(n => index.get(n)), params.smooth);
-            }
+            const rows = params.rows.map(row => row.filter(n => index.has(n)).map(n => index.get(n)));
+            const points = names.map(n => positions.get(n));
+            // each bone gives way across the opening, out from the middle of the bones: a ring round what is put through it
+            const outward = wrapOutward(points, rows);
+            const moves = names.map((n, i) => { var _a; return (_a = (present.length > 0 ? wrapPush(present, points[i], outward[i], params.margin, params.maxMove) : null)) !== null && _a !== void 0 ? _a : [0, 0, 0]; });
+            for (const row of rows)
+                smoothRow(moves, row, params.smooth);
             const weight = params.weight * ((_a = weights === null || weights === void 0 ? void 0 : weights.get(name)) !== null && _a !== void 0 ? _a : 1);
             names.forEach((n, i) => {
                 var _a;

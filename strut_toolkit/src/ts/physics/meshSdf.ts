@@ -25,6 +25,8 @@ export class MeshSdf {
     constructor(
         readonly ox: number, readonly oy: number, readonly oz: number, readonly cell: number,
         readonly nx: number, readonly ny: number, readonly nz: number, readonly value: Float32Array, readonly band: number,
+        /** The triangles the field was made from (nine numbers each, the field's space), for the exact distance a few points ask for */
+        private readonly triangles: Float32Array = new Float32Array(0),
     ) {
         const ex = f32((nx - 1) * cell * 0.5);
         const ey = f32((ny - 1) * cell * 0.5);
@@ -38,6 +40,65 @@ export class MeshSdf {
 
     get nodes(): number {
         return this.value.length;
+    }
+
+    /**
+     * The signed distance at a bone-local point, measured on the triangles themselves wherever the grid is within two cells of the surface (the game's
+     * {@code closeDistance}): the grid is too coarse for a thin part. Inside is told by rays along the three axes, two of three crossing the surface an odd number of
+     * times. For a few points (the bones of a wrap), not for every vertex
+     */
+    closeDistance(x: number, y: number, z: number): number {
+        const grid = this.distance(x, y, z);
+        const count = this.triangles.length / 9;
+
+        if (count === 0 || Math.abs(grid) > 2 * this.cell) return grid;
+
+        const t = this.triangles;
+        let best = Number.MAX_VALUE;
+
+        for (let tri = 0; tri < count; tri++) {
+            const b = tri * 9;
+
+            best = Math.min(best, closestPoint2(x, y, z, t[b], t[b + 1], t[b + 2], t[b + 3], t[b + 4], t[b + 5], t[b + 6], t[b + 7], t[b + 8]));
+        }
+
+        const d = Math.sqrt(best);
+        const inside = this.crossings(x, y, z, 0) + this.crossings(x, y, z, 1) + this.crossings(x, y, z, 2) >= 2;
+
+        return f32(inside ? -d : d);
+    }
+
+    /** 1 if a ray from the point along {@code +axis} crosses the surface an odd number of times, else 0 (nudged off edges and corners as the grid's rays are) */
+    private crossings(x: number, y: number, z: number, axis: number): number {
+        const u = (axis + 1) % 3;
+        const v = (axis + 2) % 3;
+        const p = [x, y, z];
+        const pu = p[u] + this.cell * 0.0173;
+        const pv = p[v] + this.cell * 0.0291;
+        const t = this.triangles;
+        let hits = 0;
+
+        for (let b = 0; b < t.length; b += 9) {
+            const u0 = t[b + u];
+            const u1 = t[b + 3 + u];
+            const u2 = t[b + 6 + u];
+            const v0 = t[b + v];
+            const v1 = t[b + 3 + v];
+            const v2 = t[b + 6 + v];
+            const area = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
+
+            if (Math.abs(area) < 1e-12) continue;
+
+            const w0 = ((u1 - pu) * (v2 - pv) - (u2 - pu) * (v1 - pv)) / area;
+            const w1 = ((u2 - pu) * (v0 - pv) - (u0 - pu) * (v2 - pv)) / area;
+            const w2 = 1 - w0 - w1;
+
+            if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+
+            if (w0 * t[b + axis] + w1 * t[b + 3 + axis] + w2 * t[b + 6 + axis] > p[axis]) hits++;
+        }
+
+        return hits & 1;
     }
 
     /** The signed distance at a bone-local point, the band when it is outside the grid */
@@ -177,7 +238,7 @@ export function buildMeshSdf(triangles: Float32Array, count: number, band = BAND
         value[i] = votes[i] >= 2 ? -d : d;
     }
 
-    return new MeshSdf(ox, oy, oz, cell, nx, ny, nz, value, band);
+    return new MeshSdf(ox, oy, oz, cell, nx, ny, nz, value, band, triangles.slice(0, count * 9));
 }
 
 function nearest(t: Float32Array, count: number, ox: number, oy: number, oz: number, cell: number, nx: number, ny: number, nz: number, band: number, dist2: Float32Array): void {

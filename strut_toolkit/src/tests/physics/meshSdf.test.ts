@@ -1,5 +1,5 @@
 import { buildMeshSdf } from '../../ts/physics/meshSdf';
-import { Placed, pushOut, signedDistance, V3 } from '../../ts/physics/solvers';
+import { closeDistance, Placed, pushOut, signedDistance, V3 } from '../../ts/physics/solvers';
 import { wrapPush } from '../../ts/physics/wrap';
 
 /** A box from {@code lo} to {@code hi} as twelve triangles, the corners and faces the game's parity check uses */
@@ -63,8 +63,11 @@ describe('MeshSdf', () => {
         expect(pushOut(shape, ball, 0.005)).toBe(true);
         expect(ball[2]).toBeCloseTo(3 - 0.405, 4);
 
-        const move = wrapPush([shape], [1 + 0.1, 2 + 0.1, 3 - 0.39], 0.003, 0.12, 0.06)!;
+        const move = wrapPush([shape], [1 + 0.1, 2 + 0.1, 3 - 0.39], [0, 0, -1], 0.003, 0.06)!;
 
         expect(move[2]).toBeCloseTo(-0.013, 4);
+        // measured on the triangles near the surface: exactly the face's distance
+        expect(closeDistance(shape, [1 + 0.1, 2 + 0.1, 3 - 0.403])).toBeCloseTo(0.003, 6);
+        expect(closeDistance(shape, [1 + 0.1, 2 + 0.1, 3 - 0.39])).toBeCloseTo(-0.01, 6);
     });
 });

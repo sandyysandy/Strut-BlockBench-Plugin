@@ -5,7 +5,7 @@
  */
 
 import { matches } from './autoColliders';
-import { Placed, signedDistance, V3 } from './solvers';
+import { closeDistance, Placed, V3 } from './solvers';
 
 export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith'];
 export const WRAP_LAYERS = ['other', 'players', 'mobs'];
@@ -52,37 +52,113 @@ export function wrapsBone(params: WrapParams, name: string): boolean {
     return params.bones.some(p => matches(p, name)) || params.rows.some(row => row.includes(name));
 }
 
+/** The most steps a bone is walked out of the shapes in */
+const STEPS = 32;
+
+const dot = (a: readonly number[], b: readonly number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
 /**
- * How far to move {@code point} to be at least {@code margin} outside every shape: out along the way off the nearest one, by how far inside (or near) it is, as the
- * game's {@code WrapSolver.push}. Returns the move, or null when nothing is near. Everything is in one space (blocks)
+ * The way each bone gives way (the game's {@code WrapSolver.outward}): out from the middle of all the bones, across the opening rather than along the way into it, so a
+ * row on one side goes to that side and the ends of the rows go along the opening; a ring of bones round a part put through it. The opening's plane is the one the
+ * rows lie in: along the rows, and across from one row to the next
+ *
+ * @param rows Chains of indices into {@code points}, in order along a row
  */
-export function wrapPush(shapes: readonly Placed[], point: V3, margin: number, reach: number, maxMove: number): V3 | null {
-    let best = Number.MAX_VALUE;
-    const g: V3 = [0, 0, 0];
-    const bestGradient: V3 = [0, 0, 0];
+export function wrapOutward(points: readonly V3[], rows: readonly (readonly number[])[]): V3[] {
+    const n = points.length;
+    const centre: V3 = [0, 0, 0];
 
-    for (const shape of shapes) {
-        const d = signedDistance(shape, point, g);
+    for (const p of points) for (let a = 0; a < 3; a++) centre[a] += p[a] / n;
 
-        if (d < best) {
-            best = d;
-            bestGradient[0] = g[0];
-            bestGradient[1] = g[1];
-            bestGradient[2] = g[2];
+    const usable = rows.filter(r => r.length > 0);
+    const mean = (row: readonly number[]): V3 => {
+        const m: V3 = [0, 0, 0];
+
+        for (const i of row) for (let a = 0; a < 3; a++) m[a] += points[i][a] / row.length;
+
+        return m;
+    };
+    const across: V3 = [0, 0, 0];
+    const along: V3 = [0, 0, 0];
+
+    if (usable.length >= 2) {
+        const first = mean(usable[0]);
+        const last = mean(usable[usable.length - 1]);
+
+        for (let a = 0; a < 3; a++) across[a] = first[a] - last[a];
+    }
+
+    for (const row of usable) {
+        if (row.length < 2) continue;
+
+        const d: V3 = [0, 0, 0];
+
+        for (let a = 0; a < 3; a++) d[a] = points[row[row.length - 1]][a] - points[row[0]][a];
+
+        const sign = dot(d, along) < 0 ? -1 : 1;
+
+        for (let a = 0; a < 3; a++) along[a] += d[a] * sign;
+    }
+
+    // the way into the opening, which a bone does not give way along
+    const into: V3 = [along[1] * across[2] - along[2] * across[1], along[2] * across[0] - along[0] * across[2], along[0] * across[1] - along[1] * across[0]];
+    const intoLength = Math.sqrt(dot(into, into));
+
+    return points.map((p, i): V3 => {
+        let o: V3 = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]];
+
+        if (intoLength > 1e-12) {
+            const k = dot(o, into) / (intoLength * intoLength);
+
+            for (let a = 0; a < 3; a++) o[a] -= into[a] * k;
+        }
+
+        let l = Math.sqrt(dot(o, o));
+
+        // a bone at the very middle goes across, to its own row's side
+        if (l < 1e-9) {
+            let side = 1;
+
+            usable.forEach((row, r) => { if (row.includes(i)) side = r < usable.length / 2 ? 1 : -1; });
+            o = [across[0] * side, across[1] * side, across[2] * side];
+            l = Math.sqrt(dot(o, o));
+
+            if (l < 1e-12) {
+                o = [0, 1, 0];
+                l = 1;
+            }
+        }
+
+        return [o[0] / l, o[1] / l, o[2] / l];
+    });
+}
+
+/**
+ * How far to move {@code point} along {@code direction} for it to be {@code margin} outside every shape (the game's {@code WrapSolver.push}): walked out a step at a
+ * time, each step as long as the point is inside (or short of the margin). Returns the move, or null when it is not moved. Everything is in one space (blocks)
+ */
+export function wrapPush(shapes: readonly Placed[], point: V3, direction: V3, margin: number, maxMove: number): V3 | null {
+    if (shapes.length === 0) return null;
+
+    let t = 0;
+
+    for (let step = 0; step < STEPS; step++) {
+        const at: V3 = [point[0] + direction[0] * t, point[1] + direction[1] * t, point[2] + direction[2] * t];
+        let d = Number.MAX_VALUE;
+
+        for (const shape of shapes) d = Math.min(d, closeDistance(shape, at));
+
+        if (d >= margin - 1e-6) break;
+
+        t += Math.max(margin - d, 1e-4);
+
+        if (t >= maxMove) {
+            t = maxMove;
+            break;
         }
     }
 
-    if (best >= margin || best > reach) return null;
-
-    const length = Math.hypot(bestGradient[0], bestGradient[1], bestGradient[2]);
-
-    if (length < 1e-9) return null;
-
-    const move = Math.min(maxMove, margin - best);
-
-    if (move <= 0) return null;
-
-    return [bestGradient[0] / length * move, bestGradient[1] / length * move, bestGradient[2] / length * move];
+    return t > 0 ? [direction[0] * t, direction[1] * t, direction[2] * t] : null;
 }
 
 /** Pulls each push in a row toward the mean of its neighbours' when that is the bigger; it never lowers a bone's own push. {@code moves} is by bone index, {@code row} the indices in order */
@@ -174,11 +250,13 @@ export class WrapSolver {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));
             const index = new Map(names.map((n, i) => [n, i]));
             const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer));
-            const moves: V3[] = names.map(n => (present.length > 0 ? wrapPush(present, positions.get(n)!, params.margin, params.reach, params.maxMove) : null) ?? [0, 0, 0]);
+            const rows = params.rows.map(row => row.filter(n => index.has(n)).map(n => index.get(n)!));
+            const points = names.map(n => positions.get(n)!);
+            // each bone gives way across the opening, out from the middle of the bones: a ring round what is put through it
+            const outward = wrapOutward(points, rows);
+            const moves: V3[] = names.map((n, i) => (present.length > 0 ? wrapPush(present, points[i], outward[i], params.margin, params.maxMove) : null) ?? [0, 0, 0]);
 
-            for (const row of params.rows) {
-                smoothRow(moves, row.filter(n => index.has(n)).map(n => index.get(n)!), params.smooth);
-            }
+            for (const row of rows) smoothRow(moves, row, params.smooth);
 
             const weight = params.weight * (weights?.get(name) ?? 1);
 

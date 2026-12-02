@@ -305,6 +305,22 @@ export function signedDistance(s: Placed, x: V3, gradient: V3): number {
     return Number.MAX_VALUE;
 }
 
+/** How far {@code x} is outside the shape (negative inside), with a mesh measured on its triangles near its surface: the game's {@code Collider.closeDistance} */
+export function closeDistance(s: Placed, x: V3): number {
+    if (s.shape !== 'mesh') return signedDistance(s, x, [0, 0, 0]);
+
+    const sdf = s.sdf;
+
+    if (!sdf) return Number.MAX_VALUE;
+
+    const m = s.axes;
+    const dx = x[0] - s.q[0];
+    const dy = x[1] - s.q[1];
+    const dz = x[2] - s.q[2];
+
+    return sdf.closeDistance(dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2]);
+}
+
 /** If a ball of {@code r} at {@code x} is inside the shape, moves it to the nearest place it just touches and returns true */
 export function pushOut(s: Placed, x: V3, r: number): boolean {
     switch (s.shape) {

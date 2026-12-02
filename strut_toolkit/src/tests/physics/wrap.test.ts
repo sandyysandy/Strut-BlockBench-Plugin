@@ -1,6 +1,6 @@
 import { checkPhysics, encodePhysicsSection } from '../../ts/physics/config';
 import { Placed } from '../../ts/physics/solvers';
-import { easeOffset, readWrap, smoothRow, WrapSolver, wrapPush, wrapsBone } from '../../ts/physics/wrap';
+import { easeOffset, readWrap, smoothRow, WrapSolver, wrapOutward, wrapPush, wrapsBone } from '../../ts/physics/wrap';
 import { V3 } from '../../ts/physics/solvers';
 
 /** A rod along z through the origin */
@@ -8,24 +8,49 @@ function rod(radius: number): Placed {
     return { shape: 'capsule', p: [0, 0, -1], q: [0, 0, 1], radius, half: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 }
 
+const X: V3 = [1, 0, 0];
+
 describe('wrapPush', () => {
-    it('moves a point inside out to the surface plus the margin', () => {
-        const move = wrapPush([rod(0.03)], [0.01, 0, 0], 0.002, 0.1, 0.05)!;
+    it('walks a point inside out along its way to the surface plus the margin', () => {
+        const move = wrapPush([rod(0.03)], [0.01, 0, 0], X, 0.002, 0.05)!;
 
         expect(move[0]).toBeCloseTo(0.032 - 0.01, 9);
         expect(move[1]).toBeCloseTo(0, 9);
         expect(move[2]).toBeCloseTo(0, 9);
     });
 
+    it('goes its own way, not the way to the nearest surface', () => {
+        const move = wrapPush([rod(0.03)], [0, 0.02, 0], X, 0.002, 0.05)!;
+
+        expect(move[0]).toBeCloseTo(Math.sqrt(0.032 * 0.032 - 0.02 * 0.02), 4);
+        expect(move[1]).toBeCloseTo(0, 9);
+    });
+
     it('leaves a point that is clear, or has nothing near it', () => {
-        expect(wrapPush([rod(0.03)], [0.04, 0, 0], 0.002, 0.1, 0.05)).toBeNull();
-        expect(wrapPush([], [0, 0, 0], 0.002, 0.1, 0.05)).toBeNull();
+        expect(wrapPush([rod(0.03)], [0.04, 0, 0], X, 0.002, 0.05)).toBeNull();
+        expect(wrapPush([], [0, 0, 0], X, 0.002, 0.05)).toBeNull();
     });
 
     it('never moves a point more than the limit', () => {
-        const move = wrapPush([rod(0.5)], [0.01, 0, 0], 0.002, 1, 0.05)!;
+        const move = wrapPush([rod(0.5)], [0.01, 0, 0], X, 0.002, 0.05)!;
 
         expect(Math.hypot(move[0], move[1], move[2])).toBeCloseTo(0.05, 9);
+    });
+});
+
+describe('wrapOutward', () => {
+    it('sends two rows across the opening, each to its own side, and the ends along it', () => {
+        // an opening in the x-y plane, entered along z: a row at x = -0.01 and one at x = +0.01, each from y = -0.03 to y = +0.03
+        const points: V3[] = [[-0.01, -0.03, 0], [-0.01, 0, 0], [-0.01, 0.03, 0], [0.01, -0.03, 0], [0.01, 0, 0], [0.01, 0.03, 0]];
+        const out = wrapOutward(points, [[0, 1, 2], [3, 4, 5]]);
+
+        expect(out[1][0]).toBeCloseTo(-1, 9);
+        expect(out[4][0]).toBeCloseTo(1, 9);
+
+        for (const o of out) expect(o[2]).toBeCloseTo(0, 9);
+
+        expect(out[2][1]).toBeGreaterThan(0.9);
+        expect(out[0][1]).toBeLessThan(-0.9);
     });
 });
 
