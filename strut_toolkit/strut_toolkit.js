@@ -10728,6 +10728,234 @@ function migrateLegacyProjectFields(model) {
 
 /***/ }),
 
+/***/ "./ts/physics/aperture.ts":
+/*!********************************!*\
+  !*** ./ts/physics/aperture.ts ***!
+  \********************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   APERTURE_KEYS: () => (/* binding */ APERTURE_KEYS),
+/* harmony export */   across: () => (/* binding */ across),
+/* harmony export */   easeRing: () => (/* binding */ easeRing),
+/* harmony export */   measure: () => (/* binding */ measure),
+/* harmony export */   readAperture: () => (/* binding */ readAperture),
+/* harmony export */   restState: () => (/* binding */ restState),
+/* harmony export */   signedDistance: () => (/* binding */ signedDistance),
+/* harmony export */   stateActive: () => (/* binding */ stateActive)
+/* harmony export */ });
+/**
+ * Apertures: a bone that is a ring round an opening, which stretches to fit whatever another body puts through it and moves to where that body is. A port of the game's
+ * {@code ApertureParams} and {@code ApertureSolver}, so the preview shows what the game does. Everything is in one space (the world, blocks). No Blockbench globals
+ */
+const APERTURE_KEYS = ['axis', 'centre', 'center', 'radius', 'wall', 'maxScale', 'follow', 'keep', 'reach', 'open', 'close', 'weight', 'collidesWith'];
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+function number(value, fallback) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+function positive(value, fallback) {
+    const n = number(value, fallback);
+    return n > 0 ? n : fallback;
+}
+/** One apertures entry as the game reads it (the same defaults and limits) */
+function readAperture(value) {
+    var _a;
+    const axis = typeof value.axis === 'string' ? ['x', 'y', 'z'].indexOf(value.axis.toLowerCase()) : 2;
+    const centre = (_a = value.centre) !== null && _a !== void 0 ? _a : value.center;
+    return {
+        axis: axis < 0 ? 2 : axis,
+        centre: Array.isArray(centre) && centre.length === 3 && centre.every(n => typeof n === 'number') ? [centre[0], centre[1], centre[2]] : [0, 0, 0],
+        radius: positive(value.radius, 0.05),
+        wall: Math.max(0, number(value.wall, 0.01)),
+        maxScale: Math.max(1, number(value.maxScale, 3)),
+        follow: clamp01(number(value.follow, 1)),
+        keep: clamp01(number(value.keep, 0.5)),
+        reach: positive(value.reach, 0.3),
+        open: positive(value.open, 18),
+        close: positive(value.close, 8),
+        weight: clamp01(number(value.weight, 1)),
+        collidesWith: Array.isArray(value.collidesWith) ? value.collidesWith.map(String) : ['other'],
+    };
+}
+/** The bone axis across the ring, {@code which} 0 or 1 */
+function across(params, which) {
+    return (params.axis + 1 + which) % 3;
+}
+function restState() {
+    return { scaleU: 1, scaleV: 1, shiftU: 0, shiftV: 0 };
+}
+function stateActive(s) {
+    return s.scaleU !== 1 || s.scaleV !== 1 || s.shiftU !== 0 || s.shiftV !== 0;
+}
+function fromPoint(x, c, gradient) {
+    const dx = x[0] - c[0];
+    const dy = x[1] - c[1];
+    const dz = x[2] - c[2];
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1e-9) {
+        gradient[0] = 0;
+        gradient[1] = 1;
+        gradient[2] = 0;
+        return 0;
+    }
+    gradient[0] = dx / d;
+    gradient[1] = dy / d;
+    gradient[2] = dz / d;
+    return d;
+}
+/** The distance from a point to a shape (negative inside), with the way out in {@code gradient} */
+function signedDistance(s, x, gradient) {
+    if (s.shape === 'sphere')
+        return fromPoint(x, s.p, gradient) - s.radius;
+    if (s.shape === 'capsule') {
+        const ab = [s.q[0] - s.p[0], s.q[1] - s.p[1], s.q[2] - s.p[2]];
+        const len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+        let t = len2 < 1e-12 ? 0 : ((x[0] - s.p[0]) * ab[0] + (x[1] - s.p[1]) * ab[1] + (x[2] - s.p[2]) * ab[2]) / len2;
+        t = Math.max(0, Math.min(1, t));
+        return fromPoint(x, [s.p[0] + ab[0] * t, s.p[1] + ab[1] * t, s.p[2] + ab[2] * t], gradient) - s.radius;
+    }
+    const m = s.axes;
+    const d = [x[0] - s.p[0], x[1] - s.p[1], x[2] - s.p[2]];
+    const l = [0, 1, 2].map(a => d[0] * m[a][0] + d[1] * m[a][1] + d[2] * m[a][2]);
+    const q = l.map((v, a) => Math.abs(v) - s.half[a]);
+    let g;
+    let distance;
+    if (q[0] > 0 || q[1] > 0 || q[2] > 0) {
+        g = [Math.max(q[0], 0) * Math.sign(l[0]), Math.max(q[1], 0) * Math.sign(l[1]), Math.max(q[2], 0) * Math.sign(l[2])];
+        distance = Math.hypot(g[0], g[1], g[2]);
+        g = [g[0] / distance, g[1] / distance, g[2] / distance];
+    }
+    else {
+        distance = Math.max(q[0], q[1], q[2]);
+        g = [distance === q[0] ? Math.sign(l[0]) : 0, distance !== q[0] && distance === q[1] ? Math.sign(l[1]) : 0, distance !== q[0] && distance !== q[1] ? Math.sign(l[2]) : 0];
+        if (g[0] === 0 && g[1] === 0 && g[2] === 0)
+            g = [0, 1, 0];
+    }
+    gradient[0] = m[0][0] * g[0] + m[1][0] * g[1] + m[2][0] * g[2];
+    gradient[1] = m[0][1] * g[0] + m[1][1] * g[1] + m[2][1] * g[2];
+    gradient[2] = m[0][2] * g[0] + m[1][2] * g[1] + m[2][2] * g[2];
+    return distance;
+}
+const EPS = 1e-4;
+const STEPS = 32;
+function nearest(shapes, p, gradient) {
+    let best = Number.MAX_VALUE;
+    const g = [0, 0, 0];
+    for (const s of shapes) {
+        const d = signedDistance(s, p, g);
+        if (d < best) {
+            best = d;
+            gradient[0] = g[0];
+            gradient[1] = g[1];
+            gradient[2] = g[2];
+        }
+    }
+    return best;
+}
+function exit(shapes, from, dir, sign, cap) {
+    const g = [0, 0, 0];
+    let t = 0;
+    for (let i = 0; i < STEPS && t < cap; i++) {
+        const d = nearest(shapes, [from[0] + dir[0] * sign * t, from[1] + dir[1] * sign * t, from[2] + dir[2] * sign * t], g);
+        if (d >= 0)
+            return t;
+        t += Math.max(-d, EPS);
+    }
+    return Math.min(t, cap);
+}
+/**
+ * Measures the union of {@code shapes} across the plane through {@code centre} spanned by the unit vectors {@code u} and {@code v}: {@code [shiftU, shiftV, halfU, halfV]},
+ * or null when no body crosses the plane within reach
+ */
+function measure(shapes, centre, u, v, reach) {
+    if (shapes.length === 0)
+        return null;
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const p = [centre[0], centre[1], centre[2]];
+    const g = [0, 0, 0];
+    let inside = false;
+    for (let i = 0; i < STEPS && !inside; i++) {
+        const d = nearest(shapes, p, g);
+        if (d <= 0) {
+            inside = true;
+            break;
+        }
+        const along = g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+        const gx = g[0] - along * n[0];
+        const gy = g[1] - along * n[1];
+        const gz = g[2] - along * n[2];
+        const length = Math.hypot(gx, gy, gz);
+        if (length < 1e-3)
+            return null;
+        const step = (d + EPS * 4) / length;
+        if (step > reach * 2 + 1e-9 || Math.hypot(p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]) + step > reach)
+            return null;
+        p[0] -= gx / length * step;
+        p[1] -= gy / length * step;
+        p[2] -= gz / length * step;
+    }
+    if (!inside)
+        return null;
+    const cap = reach * 2;
+    let halfU = 0;
+    let halfV = 0;
+    for (let pass = 0; pass < 2; pass++) {
+        const pu = exit(shapes, p, u, 1, cap);
+        const mu = exit(shapes, p, u, -1, cap);
+        const pv = exit(shapes, p, v, 1, cap);
+        const mv = exit(shapes, p, v, -1, cap);
+        const su = (pu - mu) * 0.5;
+        const sv = (pv - mv) * 0.5;
+        halfU = (pu + mu) * 0.5;
+        halfV = (pv + mv) * 0.5;
+        for (let a = 0; a < 3; a++)
+            p[a] += u[a] * su + v[a] * sv;
+        if (nearest(shapes, p, g) > 0) {
+            for (let a = 0; a < 3; a++)
+                p[a] -= u[a] * su + v[a] * sv;
+            break;
+        }
+    }
+    const dx = p[0] - centre[0];
+    const dy = p[1] - centre[1];
+    const dz = p[2] - centre[2];
+    return [dx * u[0] + dy * u[1] + dz * u[2], dx * v[0] + dy * v[1] + dz * v[2], halfU, halfV];
+}
+function approach(now, target, rest, params, seconds) {
+    const rate = Math.abs(target - rest) > Math.abs(now - rest) ? params.open : params.close;
+    return now + (target - now) * (1 - Math.exp(-rate * seconds));
+}
+/** Eases {@code state} toward the ring {@code measured} asks for (null when nothing is through the ring) */
+function easeRing(state, params, measured, seconds) {
+    let targetU = 1;
+    let targetV = 1;
+    let shiftU = 0;
+    let shiftV = 0;
+    if (measured) {
+        targetU = Math.max(1, Math.min(params.maxScale, (measured[2] + params.wall) / params.radius));
+        targetV = Math.max(1, Math.min(params.maxScale, (measured[3] + params.wall) / params.radius));
+        shiftU = measured[0] * params.follow;
+        shiftV = measured[1] * params.follow;
+    }
+    state.scaleU = approach(state.scaleU, targetU, 1, params, seconds);
+    state.scaleV = approach(state.scaleV, targetV, 1, params, seconds);
+    state.shiftU = approach(state.shiftU, shiftU, 0, params, seconds);
+    state.shiftV = approach(state.shiftV, shiftV, 0, params, seconds);
+    if (Math.abs(state.scaleU - 1) < 1e-4)
+        state.scaleU = 1;
+    if (Math.abs(state.scaleV - 1) < 1e-4)
+        state.scaleV = 1;
+    if (Math.abs(state.shiftU) < 1e-6)
+        state.shiftU = 0;
+    if (Math.abs(state.shiftV) < 1e-6)
+        state.shiftV = 0;
+}
+
+
+/***/ }),
+
 /***/ "./ts/physics/autoColliders.ts":
 /*!*************************************!*\
   !*** ./ts/physics/autoColliders.ts ***!
@@ -11709,11 +11937,13 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ });
 /* harmony import */ var _flesh__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./flesh */ "./ts/physics/flesh.ts");
 /* harmony import */ var _wrap__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./wrap */ "./ts/physics/wrap.ts");
+/* harmony import */ var _aperture__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./aperture */ "./ts/physics/aperture.ts");
 /**
  * The physics description a model carries: JSON text, the same text the game's {@code PhysicsConfig} reads from the {@code strut_physics:physics} extension
  * section of a {@code .strutmodel} or from a sidecar file. This file checks it (mirroring the Java parser's keys, so a typo is found in the editor and not in
  * the game log) and turns it into the section payload. No Blockbench globals
  */
+
 
 
 /** The extension section the game looks for */
@@ -11745,11 +11975,11 @@ function checkPhysics(text, boneNames) {
     try {
         const parsed = JSON.parse(text);
         if (!isObject(parsed))
-            return { document: null, warnings: ['the physics text must be a JSON object'], bones: 0, chains: 0, cloth: 0, colliders: 0, wraps: 0, ragdoll: false };
+            return { document: null, warnings: ['the physics text must be a JSON object'], bones: 0, chains: 0, cloth: 0, colliders: 0, wraps: 0, apertures: 0, ragdoll: false };
         document = parsed;
     }
     catch (error) {
-        return { document: null, warnings: [`not valid JSON (${error.message})`], bones: 0, chains: 0, cloth: 0, colliders: 0, wraps: 0, ragdoll: false };
+        return { document: null, warnings: [`not valid JSON (${error.message})`], bones: 0, chains: 0, cloth: 0, colliders: 0, wraps: 0, apertures: 0, ragdoll: false };
     }
     for (const key of Object.keys(document)) {
         if (!TOP_KEYS.includes(key))
@@ -11791,6 +12021,25 @@ function checkPhysics(text, boneNames) {
                     warnings.push(`${where}: unknown layer "${layer}" in "collidesWith" (known: ${_wrap__WEBPACK_IMPORTED_MODULE_1__.WRAP_LAYERS.join(', ')})`);
             }
         }
+    }
+    const apertures = isObject(document.apertures) ? document.apertures : {};
+    if (document.apertures !== undefined && !isObject(document.apertures))
+        warnings.push('"apertures" must be an object of bone name to settings');
+    for (const [name, value] of Object.entries(apertures)) {
+        const where = `aperture "${name}"`;
+        known(name, where);
+        if (!isObject(value)) {
+            warnings.push(`${where} must be an object`);
+            continue;
+        }
+        for (const key of Object.keys(value)) {
+            if (!_aperture__WEBPACK_IMPORTED_MODULE_2__.APERTURE_KEYS.includes(key))
+                warnings.push(`${where}: unknown key "${key}"`);
+        }
+        if (value.axis !== undefined && !['x', 'y', 'z'].includes(String(value.axis).toLowerCase()))
+            warnings.push(`${where}: "axis" is x, y or z`);
+        if (value.radius !== undefined && !(typeof value.radius === 'number' && value.radius > 0))
+            warnings.push(`${where}: "radius" must be above 0`);
     }
     const colliders = Array.isArray(document.colliders) ? document.colliders : [];
     if (document.bones !== undefined && !isObject(document.bones))
@@ -11898,6 +12147,7 @@ function checkPhysics(text, boneNames) {
         cloth: Object.keys(cloth).length + Object.keys(flesh).length,
         colliders: colliders.length,
         wraps: Object.keys(wrap).length,
+        apertures: Object.keys(apertures).length,
         ragdoll: isObject(document.ragdoll),
     };
 }
@@ -11907,7 +12157,7 @@ function checkPhysics(text, boneNames) {
  */
 function encodePhysicsSection(text) {
     const check = checkPhysics(text);
-    if (check.document === null || (check.bones === 0 && check.chains === 0 && check.cloth === 0 && check.colliders === 0 && check.wraps === 0 && !check.ragdoll))
+    if (check.document === null || (check.bones === 0 && check.chains === 0 && check.cloth === 0 && check.colliders === 0 && check.wraps === 0 && check.apertures === 0 && !check.ragdoll))
         return null;
     return new TextEncoder().encode(JSON.stringify(check.document));
 }
@@ -17767,7 +18017,9 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   ActorSimulation: () => (/* binding */ ActorSimulation),
 /* harmony export */   ClothView: () => (/* binding */ ClothView),
+/* harmony export */   RingView: () => (/* binding */ RingView),
 /* harmony export */   WrapView: () => (/* binding */ WrapView),
+/* harmony export */   aperturesOf: () => (/* binding */ aperturesOf),
 /* harmony export */   captureCloth: () => (/* binding */ captureCloth),
 /* harmony export */   captureFrames: () => (/* binding */ captureFrames),
 /* harmony export */   clothSource: () => (/* binding */ clothSource),
@@ -17777,21 +18029,22 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   wrapsOf: () => (/* binding */ wrapsOf)
 /* harmony export */ });
 /* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
-/* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
-/* harmony import */ var _physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./physics/colliderEdit */ "./ts/physics/colliderEdit.ts");
+/* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
+/* harmony import */ var _physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./physics/colliderEdit */ "./ts/physics/colliderEdit.ts");
 /* harmony import */ var _physics_edit__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./physics/edit */ "./ts/physics/edit.ts");
-/* harmony import */ var _physics_preview__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./physics/preview */ "./ts/physics/preview.ts");
-/* harmony import */ var _physics_math__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./physics/math */ "./ts/physics/math.ts");
+/* harmony import */ var _physics_preview__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./physics/preview */ "./ts/physics/preview.ts");
+/* harmony import */ var _physics_math__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./physics/math */ "./ts/physics/math.ts");
 /* harmony import */ var _physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./physics/cubeMesh */ "./ts/physics/cubeMesh.ts");
 /* harmony import */ var _physics_display__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./physics/display */ "./ts/physics/display.ts");
 /* harmony import */ var _physics_motion__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./physics/motion */ "./ts/physics/motion.ts");
-/* harmony import */ var _physics_rig__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physics/rig */ "./ts/physics/rig.ts");
-/* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
-/* harmony import */ var _physics_history__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./physics/history */ "./ts/physics/history.ts");
+/* harmony import */ var _physics_rig__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./physics/rig */ "./ts/physics/rig.ts");
+/* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
+/* harmony import */ var _physics_history__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./physics/history */ "./ts/physics/history.ts");
 /* harmony import */ var _physics_shown__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./physics/shown */ "./ts/physics/shown.ts");
 /* harmony import */ var _physics_wrap__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physics/wrap */ "./ts/physics/wrap.ts");
-/* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
-/* harmony import */ var _physicsComponents__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./physicsComponents */ "./ts/physicsComponents.ts");
+/* harmony import */ var _physics_aperture__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physics/aperture */ "./ts/physics/aperture.ts");
+/* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
+/* harmony import */ var _physicsComponents__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./physicsComponents */ "./ts/physicsComponents.ts");
 /**
  * The Physics tab: a mode beside Edit, Paint and Animate. Pick a bone in the panel's own bone list, turn it into a spring (jiggle) or a chain (hair, tail) with
  * sliders, add colliders and test shapes, and press Simulate to watch the real model move with the same physics the game runs, driven by a scripted motion or
@@ -17801,6 +18054,7 @@ __webpack_require__.r(__webpack_exports__);
  * <p>
  * Everything here that touches Blockbench or three.js needs a live Blockbench to check; the physics it drives is tested
  */
+
 
 
 
@@ -18387,6 +18641,115 @@ class WrapView {
         catch ( /* the project is closing */_a) { /* the project is closing */ }
     }
 }
+/** The apertures section of a physics document: its entries by bone name, as the game reads them */
+function aperturesOf(doc) {
+    const out = new Map();
+    if (doc && typeof doc.apertures === 'object' && doc.apertures !== null && !Array.isArray(doc.apertures)) {
+        for (const [name, value] of Object.entries(doc.apertures)) {
+            if (typeof value === 'object' && value !== null && !Array.isArray(value))
+                out.set(name, (0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.readAperture)(value));
+        }
+    }
+    return out;
+}
+/**
+ * The bones that are rings round an opening, as the game does it: each is stretched across to the width of what another character puts through it and moved to the
+ * middle of it. Scales and moves the bone's own scene object, and puts it back at the next frame
+ */
+class RingView {
+    constructor(group, rings) {
+        this.group = group;
+        this.rings = rings;
+        this.states = new Map();
+        this.written = new Map();
+        for (const name of rings.keys())
+            this.states.set(name, (0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.restState)());
+    }
+    get active() {
+        return this.rings.size > 0;
+    }
+    release(force) {
+        for (const [object, w] of this.written) {
+            if (force || object.scale.equals(w.atScale))
+                object.scale.copy(w.scale);
+            if (force || object.position.equals(w.atPosition))
+                object.position.copy(w.position);
+        }
+        this.written.clear();
+    }
+    reset() {
+        for (const name of this.states.keys())
+            this.states.set(name, (0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.restState)());
+    }
+    step(seconds, others, weights) {
+        withScope(this.group, () => {
+            var _a, _b, _c, _d;
+            const THREE = G.THREE;
+            (_b = (_a = G.Project) === null || _a === void 0 ? void 0 : _a.model_3d) === null || _b === void 0 ? void 0 : _b.updateMatrixWorld(true);
+            for (const [name, base] of this.rings) {
+                const bone = groups().find(g => g.name === name);
+                const object = bone === null || bone === void 0 ? void 0 : bone.mesh;
+                if (!object)
+                    continue;
+                const state = this.states.get(name);
+                const params = Object.assign(Object.assign({}, base), { weight: base.weight * ((_c = weights === null || weights === void 0 ? void 0 : weights.get(name)) !== null && _c !== void 0 ? _c : 1) });
+                if (params.weight <= 0) {
+                    this.states.set(name, (0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.restState)());
+                    continue;
+                }
+                const origin = new THREE.Vector3();
+                const orientation = new THREE.Quaternion();
+                object.matrixWorld.decompose(origin, orientation, new THREE.Vector3());
+                origin.divideScalar(U);
+                const turn = (x, y, z) => {
+                    const v = new THREE.Vector3(x, y, z).applyQuaternion(orientation);
+                    return [v.x, v.y, v.z];
+                };
+                const middle = turn(params.centre[0], params.centre[1], params.centre[2]);
+                const centre = [origin.x + middle[0], origin.y + middle[1], origin.z + middle[2]];
+                const unit = (axis) => turn(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0);
+                const u = unit((0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.across)(params, 0));
+                const v = unit((0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.across)(params, 1));
+                const measured = others.length > 0 && params.collidesWith.length > 0 ? (0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.measure)(others, centre, u, v, params.reach) : null;
+                (0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.easeRing)(state, params, measured, seconds);
+                if (!(0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.stateActive)(state))
+                    continue;
+                const w = params.weight;
+                const su = 1 + (state.scaleU - 1) * w;
+                const sv = 1 + (state.scaleV - 1) * w;
+                const along = Math.pow(su * sv, -0.5 * params.keep);
+                const scale = [object.scale.x, object.scale.y, object.scale.z];
+                scale[(0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.across)(params, 0)] *= su;
+                scale[(0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.across)(params, 1)] *= sv;
+                scale[params.axis] *= along;
+                const move = [0, 0, 0];
+                move[(0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.across)(params, 0)] = state.shiftU;
+                move[(0,_physics_aperture__WEBPACK_IMPORTED_MODULE_7__.across)(params, 1)] = state.shiftV;
+                const shift = turn(move[0], move[1], move[2]);
+                const target = new THREE.Vector3((origin.x + shift[0] * w) * U, (origin.y + shift[1] * w) * U, (origin.z + shift[2] * w) * U);
+                (_d = object.parent) === null || _d === void 0 ? void 0 : _d.updateMatrixWorld(true);
+                target.applyMatrix4(new THREE.Matrix4().copy(object.parent.matrixWorld).invert());
+                const held = { position: object.position.clone(), scale: object.scale.clone(), atPosition: null, atScale: null };
+                object.scale.set(scale[0], scale[1], scale[2]);
+                object.position.copy(target);
+                held.atPosition = object.position.clone();
+                held.atScale = object.scale.clone();
+                this.written.set(object, held);
+                object.updateMatrixWorld(true);
+            }
+        });
+    }
+    dispose() {
+        try {
+            withScope(this.group, () => {
+                var _a, _b;
+                this.release(true);
+                (_b = (_a = G.Project) === null || _a === void 0 ? void 0 : _a.model_3d) === null || _b === void 0 ? void 0 : _b.updateMatrixWorld(true);
+            });
+        }
+        catch ( /* the project is closing */_a) { /* the project is closing */ }
+    }
+}
 /**
  * The physics of one actor of a scene, run for the preview only: its own rig over its own bones (an actor is one model, whatever the bones of the others are called), driven
  * by the scene's animation as it is shown. Nothing here is kept in the project or exported
@@ -18399,8 +18762,9 @@ class ActorSimulation {
         /** What was written to each bone last frame, and what it was before: put back at the next frame unless the animation has already replaced it */
         this.written = new Map();
         this.wrap = new WrapView(group, wrapsOf((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text)));
+        this.rings = new RingView(group, aperturesOf((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text)));
         this.source = withScope(group, () => clothSource());
-        this.rig = withScope(group, () => new _physics_rig__WEBPACK_IMPORTED_MODULE_7__.PhysicsRig(groups().map(g => ({ name: g.name, parent: groupName(g.parent) })), (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text), options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__.generateAutoColliders)(autoBones(), options), [...this.source.inputs.values()]));
+        this.rig = withScope(group, () => new _physics_rig__WEBPACK_IMPORTED_MODULE_8__.PhysicsRig(groups().map(g => ({ name: g.name, parent: groupName(g.parent) })), (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text), options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_9__.generateAutoColliders)(autoBones(), options), [...this.source.inputs.values()]));
     }
     /** Things the config asked for that the model cannot do */
     get problems() {
@@ -18427,6 +18791,8 @@ class ActorSimulation {
      * @param draw Whether the soft parts are drawn (false for the frames of a run-up that are never seen)
      */
     step(seconds, shapes, others = [], draw = true) {
+        // the rings were written after the rest, so they are put back first
+        this.rings.release(false);
         withScope(this.group, () => {
             var _a, _b, _c, _d;
             this.release(false);
@@ -18435,7 +18801,7 @@ class ActorSimulation {
             this.rig.props = [...shapes];
             this.rig.others = [...others];
             this.rig.clothAnimated = captureCloth(this.rig, this.source);
-            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qaxisY)(0), seconds);
+            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qaxisY)(0), seconds);
             for (const g of groups()) {
                 const r = results.get(g.name);
                 if (!r || !g.mesh)
@@ -18449,6 +18815,8 @@ class ActorSimulation {
             if (draw)
                 this.cloth.draw(this.rig, this.source);
         });
+        if (this.rings.active)
+            this.rings.step(seconds, others);
         if (this.wrap.active)
             this.wrap.step(seconds, others, shapes);
     }
@@ -18458,6 +18826,7 @@ class ActorSimulation {
     }
     /** Leaves the drawing of the soft parts, for as long as the physics is not being run (the animation's own pose is shown instead) */
     suspend() {
+        this.rings.release(false);
         this.written.clear();
         this.cloth.remove();
         this.wrap.dispose();
@@ -18466,6 +18835,7 @@ class ActorSimulation {
     reset() {
         this.rig.reset();
         this.wrap.reset();
+        this.rings.reset();
     }
     /** This character's own body shapes at the pose it was last stepped to (blocks), for the other characters' parts to press on */
     bodies() {
@@ -18473,6 +18843,7 @@ class ActorSimulation {
     }
     /** Takes the physics off the actor: its bones as the animation has them, its own meshes shown again */
     dispose() {
+        this.rings.dispose();
         try {
             withScope(this.group, () => this.release(true));
             this.cloth.remove();
@@ -18493,7 +18864,7 @@ class Session {
         this.raf = 0;
         this.started = 0;
         this.modelSnapshot = null;
-        this.history = new _physics_history__WEBPACK_IMPORTED_MODULE_10__.History();
+        this.history = new _physics_history__WEBPACK_IMPORTED_MODULE_11__.History();
         this.correcting = false;
         this.refreshQueued = false;
         // ---- the JSON window ----
@@ -18514,8 +18885,8 @@ class Session {
     }
     rebuild() {
         const bones = groups().map(g => ({ name: g.name, parent: groupName(g.parent) }));
-        this.rig = new _physics_rig__WEBPACK_IMPORTED_MODULE_7__.PhysicsRig(bones, this.doc, options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__.generateAutoColliders)(autoBones(), options), meshInputs());
-        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_11__.checkPhysics)((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.writeDoc)(this.doc), [...bones.map(b => b.name), ...armatureBones().map(b => b.name)]);
+        this.rig = new _physics_rig__WEBPACK_IMPORTED_MODULE_8__.PhysicsRig(bones, this.doc, options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_9__.generateAutoColliders)(autoBones(), options), meshInputs());
+        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_12__.checkPhysics)((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.writeDoc)(this.doc), [...bones.map(b => b.name), ...armatureBones().map(b => b.name)]);
         ui.problems = [...check.warnings, ...this.rig.problems];
         ui.summary = (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.summarise)(this.doc);
         this.syncJson();
@@ -18529,11 +18900,11 @@ class Session {
      * "bumps into its own body" or editing a shape changes what is on offer without changing the selection
      */
     refreshTags() {
-        ui.autoMode = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.autoModeOf)(this.doc, ui.selected) : 'auto';
+        ui.autoMode = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.autoModeOf)(this.doc, ui.selected) : 'auto';
         ui.candidates = ui.selected && this.rig ? this.rig.candidateBones(ui.selected) : [];
-        ui.filter = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.boneFilterOf)(this.doc, ui.selected) : { only: [], ignore: [] };
+        ui.filter = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.boneFilterOf)(this.doc, ui.selected) : { only: [], ignore: [] };
         ui.onlyTicked = ui.filter.only.length > 0;
-        ui.limits = ui.selected && ui.kind === 'spring' ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.springLimits)(this.doc, ui.selected) : { x: null, y: null, z: null };
+        ui.limits = ui.selected && ui.kind === 'spring' ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.springLimits)(this.doc, ui.selected) : { x: null, y: null, z: null };
     }
     syncHistory() {
         ui.canUndo = this.history.canUndo;
@@ -18745,7 +19116,7 @@ class Session {
         const nodes = [];
         const visit = (g, depth, parent) => {
             const kids = childGroups(g);
-            nodes.push({ name: g.name, depth, hasKids: kids.length > 0, kind: (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(this.doc, g.name), parent, auto: (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.autoModeOf)(this.doc, g.name) });
+            nodes.push({ name: g.name, depth, hasKids: kids.length > 0, kind: (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(this.doc, g.name), parent, auto: (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.autoModeOf)(this.doc, g.name) });
             for (const k of kids)
                 visit(k, depth + 1, g.name);
         };
@@ -18933,13 +19304,13 @@ class Session {
         this.refreshSelection();
     }
     setAuto(value) {
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setAutoEnabled)(this.doc, value), 'auto');
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setAutoEnabled)(this.doc, value), 'auto');
     }
     // ---- the selected bone's collision shapes ----
     /** Lists the selected bone's own shapes and keeps the one being edited if it is still there */
     refreshShapes() {
         var _a, _b;
-        const own = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.collidersOn)(this.doc, ui.selected) : [];
+        const own = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.collidersOn)(this.doc, ui.selected) : [];
         const counts = {};
         ui.shapes = own.map(c => {
             var _a;
@@ -18959,7 +19330,7 @@ class Session {
     addShape(shape) {
         if (!ui.selected)
             return;
-        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.addColliderForm)(this.doc, ui.selected, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.fitForm)(shape, autoBones().find(b => b.name === ui.selected)));
+        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.addColliderForm)(this.doc, ui.selected, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.fitForm)(shape, autoBones().find(b => b.name === ui.selected)));
         ui.shapeIndex = added.index;
         this.commit(added.doc, `shape:${performance.now()}`);
         this.refreshSelection();
@@ -18974,27 +19345,27 @@ class Session {
         else
             form[key][axis] = value;
         ui.form = form;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.updateColliderAt)(this.doc, ui.shapeIndex, form), `collider:${ui.shapeIndex}:${key}${axis}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.updateColliderAt)(this.doc, ui.shapeIndex, form), `collider:${ui.shapeIndex}:${key}${axis}`);
         this.refreshShapes();
     }
     setShapeKind(shape) {
         if (!ui.form || ui.form.shape === shape)
             return;
-        const fitted = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.fitForm)(shape, autoBones().find(b => b.name === ui.selected));
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.updateColliderAt)(this.doc, ui.shapeIndex, Object.assign(Object.assign({}, fitted), { center: ui.form.center })), `collider:${ui.shapeIndex}:kind`);
+        const fitted = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.fitForm)(shape, autoBones().find(b => b.name === ui.selected));
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.updateColliderAt)(this.doc, ui.shapeIndex, Object.assign(Object.assign({}, fitted), { center: ui.form.center })), `collider:${ui.shapeIndex}:kind`);
         this.refreshShapes();
     }
     fitShape() {
         if (!ui.form)
             return;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.updateColliderAt)(this.doc, ui.shapeIndex, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.fitForm)(ui.form.shape, autoBones().find(b => b.name === ui.selected))), `collider:${performance.now()}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.updateColliderAt)(this.doc, ui.shapeIndex, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.fitForm)(ui.form.shape, autoBones().find(b => b.name === ui.selected))), `collider:${performance.now()}`);
         this.refreshShapes();
     }
     duplicateShape() {
         if (!ui.form || !ui.selected)
             return;
         const moved = Object.assign(Object.assign({}, ui.form), { center: [ui.form.center[0] + 1, ui.form.center[1], ui.form.center[2]] });
-        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.addColliderForm)(this.doc, ui.selected, moved);
+        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.addColliderForm)(this.doc, ui.selected, moved);
         ui.shapeIndex = added.index;
         this.commit(added.doc, `shape:${performance.now()}`);
         this.refreshShapes();
@@ -19002,7 +19373,7 @@ class Session {
     deleteShape() {
         if (ui.shapeIndex < 0)
             return;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.removeColliderAt)(this.doc, ui.shapeIndex), `shape:${performance.now()}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.removeColliderAt)(this.doc, ui.shapeIndex), `shape:${performance.now()}`);
         ui.shapeIndex = -1;
         this.refreshShapes();
     }
@@ -19012,7 +19383,7 @@ class Session {
             return;
         let doc = this.doc;
         for (const name of names)
-            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setAutoMode)(doc, name, mode);
+            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setAutoMode)(doc, name, mode);
         this.commit(doc, `mode:${names.join(',')}:${performance.now()}`);
         ui.autoMode = mode;
     }
@@ -19025,7 +19396,7 @@ class Session {
     setFilter(filter) {
         let doc = this.doc;
         for (const name of this.targets())
-            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setBoneFilter)(doc, name, filter);
+            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setBoneFilter)(doc, name, filter);
         this.commit(doc, `filter:${performance.now()}`);
     }
     /** The bones it bumps into, as the shortest list that says it: nothing written when it is all of them, an allow list when it is a few, a deny list otherwise */
@@ -19069,10 +19440,10 @@ class Session {
         if (kind !== 'collide')
             return 'cannot be picked here.';
         const parents = new Map(groups().map(g => [g.name, groupName(g.parent)]));
-        if (this.targets().some(t => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__.isRelated)(bone, t, parents))) {
+        if (this.targets().some(t => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_9__.isRelated)(bone, t, parents))) {
             return 'is above or below this part in the bone tree, so the shape made from it is left out: a part does not bump into what it is built on. Give it a shape of your own in Shapes to use it.';
         }
-        if ((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.autoModeOf)(this.doc, bone) === 'off')
+        if ((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.autoModeOf)(this.doc, bone) === 'off')
             return 'has its shape switched off in Shapes.';
         return 'has no shape for this part to react to (turn on Make shapes from the model in Shapes, or give it a shape of your own).';
     }
@@ -19157,7 +19528,7 @@ class Session {
         this.checkJson(ui.json);
     }
     checkJson(text) {
-        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_11__.checkPhysics)(text, [...groups().map(g => g.name), ...armatureBones().map(b => b.name)]);
+        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_12__.checkPhysics)(text, [...groups().map(g => g.name), ...armatureBones().map(b => b.name)]);
         ui.jsonOk = check.document !== null && check.warnings.length === 0;
         ui.jsonProblems = check.document === null ? [] : [...check.warnings];
         ui.jsonStatus = check.document === null ? 'Not valid JSON yet' : check.warnings.length === 0
@@ -19201,7 +19572,7 @@ class Session {
         this.syncJson(true);
     }
     fillJson() {
-        ui.json = (0,_physics_config__WEBPACK_IMPORTED_MODULE_11__.starterPhysics)(groups().map(g => g.name));
+        ui.json = (0,_physics_config__WEBPACK_IMPORTED_MODULE_12__.starterPhysics)(groups().map(g => g.name));
         this.applyJson();
         this.syncJson(true);
     }
@@ -19211,7 +19582,7 @@ class Session {
         let doc = this.doc;
         for (const name of this.targets()) {
             if ((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(doc, name) === 'spring')
-                doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setSpringLimits)(doc, name, change((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.springLimits)(doc, name)));
+                doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setSpringLimits)(doc, name, change((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.springLimits)(doc, name)));
         }
         this.commit(doc, key);
         this.refreshSelection();
@@ -19328,8 +19699,8 @@ class Session {
     propShape(p, t) {
         const off = this.offsetOf(p, t);
         const c = [p.x + off[0], p.y + off[1], p.z + off[2]];
-        const turn = (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qfromEulerDegrees)([p.rx, p.ry, p.rz]);
-        const axes = [(0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qrotate)(turn, [1, 0, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qrotate)(turn, [0, 1, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qrotate)(turn, [0, 0, 1])];
+        const turn = (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qfromEulerDegrees)([p.rx, p.ry, p.rz]);
+        const axes = [(0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qrotate)(turn, [1, 0, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qrotate)(turn, [0, 1, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qrotate)(turn, [0, 0, 1])];
         switch (p.kind) {
             case 'sphere':
                 return { shape: 'sphere', p: c, q: [0, 0, 0], radius: p.size / 2, half: [0, 0, 0], axes };
@@ -19574,7 +19945,7 @@ class Session {
         if (ui.showLimits && ui.selected) {
             const f = frames.get(ui.selected);
             if (ui.kind === 'spring' && f) {
-                const r = (0,_physics_preview__WEBPACK_IMPORTED_MODULE_13__.resolveSpring)((_d = (_c = this.doc.bones) === null || _c === void 0 ? void 0 : _c[ui.selected]) !== null && _d !== void 0 ? _d : {});
+                const r = (0,_physics_preview__WEBPACK_IMPORTED_MODULE_14__.resolveSpring)((_d = (_c = this.doc.bones) === null || _c === void 0 ? void 0 : _c[ui.selected]) !== null && _d !== void 0 ? _d : {});
                 const lever = [r.params.tip[0] * r.params.length, r.params.tip[1] * r.params.length, r.params.tip[2] * r.params.length];
                 const colours = [0xff5050, 0x50e050, 0x5080ff];
                 ['x', 'y', 'z'].forEach((axis, i) => {
@@ -19756,7 +20127,7 @@ class Session {
             this.rig.props = ui.props.map(p => this.propShape(p, t));
             this.keepGizmo();
             const frames = this.captureFrames();
-            const root = (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qaxisY)(m.yaw);
+            const root = (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qaxisY)(m.yaw);
             if (ui.camMode !== 'off') {
                 const bone = ui.camMode === 'bone' && ui.selected ? frames.get(ui.selected) : undefined;
                 const at = bone ? [bone.origin[0] * U, bone.origin[1] * U, bone.origin[2] * U] : model ? [model.position.x, model.position.y, model.position.z] : null;
@@ -19808,16 +20179,16 @@ function loadPhysicsTab() {
     var _a, _b, _c;
     if (!G.Mode || !G.Panel)
         return;
-    css = G.Blockbench.addCSS(_physicsPanels__WEBPACK_IMPORTED_MODULE_14__.CSS);
+    css = G.Blockbench.addCSS(_physicsPanels__WEBPACK_IMPORTED_MODULE_15__.CSS);
     // each window is a panel of its own, all showing the same state
-    panels = _physicsComponents__WEBPACK_IMPORTED_MODULE_15__.WINDOWS.map(w => new G.Panel(w.panel, {
+    panels = _physicsComponents__WEBPACK_IMPORTED_MODULE_16__.WINDOWS.map(w => new G.Panel(w.panel, {
         name: w.name,
         icon: w.icon,
         growable: true,
         resizable: true,
         condition: { modes: [MODE_ID] },
         default_position: Object.assign({ float_position: [0, 0], float_size: [340, w.position.height] }, w.position),
-        component: (0,_physicsComponents__WEBPACK_IMPORTED_MODULE_15__.windowComponent)(w.id, ui, session),
+        component: (0,_physicsComponents__WEBPACK_IMPORTED_MODULE_16__.windowComponent)(w.id, ui, session),
     }));
     mode = new G.Mode(MODE_ID, {
         name: 'Physics',

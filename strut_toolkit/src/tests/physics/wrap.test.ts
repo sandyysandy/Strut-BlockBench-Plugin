@@ -109,3 +109,82 @@ describe('the wrap section of a physics document', () => {
         expect(encodePhysicsSection(text)).not.toBeNull();
     });
 });
+
+describe('apertures', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { measure, easeRing, readAperture, restState, stateActive, signedDistance } = require('../../ts/physics/aperture');
+    const X: V3 = [1, 0, 0];
+    const Y: V3 = [0, 1, 0];
+
+    function through(x: number, y: number, radius: number): Placed {
+        return { shape: 'capsule', p: [x, y, -1], q: [x, y, 1], radius, half: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+    }
+
+    it('measures a rod through the middle, off the middle, beside the ring and out of reach', () => {
+        const a = measure([through(0, 0, 0.1)], [0, 0, 0], X, Y, 0.3)!;
+
+        expect(a[2]).toBeCloseTo(0.1, 2);
+        expect(a[3]).toBeCloseTo(0.1, 2);
+        expect(a[0]).toBeCloseTo(0, 2);
+
+        const b = measure([through(0.06, -0.03, 0.1)], [0, 0, 0], X, Y, 0.3)!;
+
+        expect(b[0]).toBeCloseTo(0.06, 1);
+        expect(b[1]).toBeCloseTo(-0.03, 1);
+        expect(measure([through(0.15, 0, 0.1)], [0, 0, 0], X, Y, 0.3)![0]).toBeCloseTo(0.15, 1);
+        expect(measure([through(0.9, 0, 0.1)], [0, 0, 0], X, Y, 0.3)).toBeNull();
+        expect(measure([], [0, 0, 0], X, Y, 0.3)).toBeNull();
+    });
+
+    it('does not feel a body that never crosses the ring plane', () => {
+        const above: Placed = { shape: 'sphere', p: [0, 0, 0.5], q: [0, 0, 0.5], radius: 0.1, half: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+
+        expect(measure([above], [0, 0, 0], X, Y, 0.3)).toBeNull();
+    });
+
+    it('widens to the body and goes back when it is gone, never past its limit', () => {
+        const params = readAperture({ axis: 'z', radius: 0.04, wall: 0.01, maxScale: 3, open: 30, close: 10 });
+        const state = restState();
+
+        for (let i = 0; i < 120; i++) easeRing(state, params, [0.02, 0, 0.1, 0.1], 1 / 60);
+
+        expect(state.scaleU).toBeCloseTo(2.75, 1);
+        expect(state.shiftU).toBeCloseTo(0.02, 2);
+
+        for (let i = 0; i < 240; i++) easeRing(state, params, null, 1 / 60);
+
+        expect(stateActive(state)).toBe(false);
+
+        const wide = readAperture({ radius: 0.02, wall: 0, maxScale: 2, open: 60 });
+
+        for (let i = 0; i < 120; i++) easeRing(state, wide, [0, 0, 0.2, 0.2], 1 / 60);
+
+        expect(state.scaleU).toBeCloseTo(2, 1);
+    });
+
+    it('reads the game defaults, an axis by letter, and the distance to a box', () => {
+        const p = readAperture({ axis: 'y' });
+
+        expect(p.axis).toBe(1);
+        expect(p.radius).toBeCloseTo(0.05, 9);
+        expect(p.collidesWith).toEqual(['other']);
+
+        const box: Placed = { shape: 'box', p: [0, 0, 0], q: [0, 0, 0], radius: 0, half: [1, 1, 1], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+        const g: V3 = [0, 0, 0];
+
+        expect(signedDistance(box, [3, 0, 0], g)).toBeCloseTo(2, 9);
+        expect(g[0]).toBeCloseTo(1, 9);
+        expect(signedDistance(box, [0.5, 0, 0], g)).toBeCloseTo(-0.5, 9);
+    });
+
+    it('is checked in the config and is a section on its own', () => {
+        const text = JSON.stringify({ apertures: { ring: { axis: 'q', bogus: 1 } } });
+        const check = checkPhysics(text, ['other']);
+
+        expect(check.apertures).toBe(1);
+        expect(check.warnings.some(w => w.includes('"ring"') && w.includes('does not have'))).toBe(true);
+        expect(check.warnings.some(w => w.includes('unknown key "bogus"'))).toBe(true);
+        expect(check.warnings.some(w => w.includes('"axis" is x, y or z'))).toBe(true);
+        expect(encodePhysicsSection(text)).not.toBeNull();
+    });
+});
