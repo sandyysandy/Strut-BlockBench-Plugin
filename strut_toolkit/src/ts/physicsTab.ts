@@ -27,6 +27,7 @@ import { BoneFrame, ClothMeshInput, PhysicsRig } from './physics/rig';
 import { Placed } from './physics/solvers';
 import { checkPhysics, starterPhysics } from './physics/config';
 import { History } from './physics/history';
+import { shownInEditor } from './physics/shown';
 import { CSS } from './physicsPanels';
 import { windowComponent, WINDOWS } from './physicsComponents';
 
@@ -494,6 +495,13 @@ export class ClothView {
 
             if (!verts || !input) continue;
 
+            // a hidden element is still simulated (it presses on and is pressed by the rest) but is not drawn
+            if (!shownInEditor(elements.get(key))) {
+                this.drop(key, elements.get(key)?.mesh);
+
+                continue;
+            }
+
             const animated = rig.clothAnimated.get(key);
 
             if (animated && animated.length === verts.length) {
@@ -544,6 +552,23 @@ export class ClothView {
             normal.needsUpdate = true;
             geometry.computeBoundingSphere();
         }
+    }
+
+    /** Stops drawing one element: its drawn copy goes, and its original is left as the editor has it (it was hidden by the user, so it is not ours to show again) */
+    private drop(key: string, original: any): void {
+        const display = this.clothObjects.get(key);
+
+        if (display) {
+            display.mesh.parent?.remove(display.mesh);
+            display.mesh.geometry?.dispose();
+
+            if (display.own) display.mesh.material?.dispose();
+            this.clothObjects.delete(key);
+        }
+
+        const at = this.hiddenMeshes.indexOf(original);
+
+        if (at >= 0) this.hiddenMeshes.splice(at, 1);
     }
 
     remove(): void {

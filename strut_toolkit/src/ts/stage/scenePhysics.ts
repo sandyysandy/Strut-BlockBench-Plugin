@@ -70,7 +70,7 @@ function collidersOnly(text: string | undefined): string {
     return JSON.stringify({ ...kept, autoColliders: kept.autoColliders ?? true });
 }
 
-/** The characters shown in the preview: every visible one is a body, and the ones with physics on are simulated */
+/** The characters of the preview: every one is a body, hidden or not, and the ones with physics on are simulated */
 function wanted(): { role: string; group: any; text: string }[] {
     const meta = readMeta();
 
@@ -81,7 +81,8 @@ function wanted(): { role: string; group: any; text: string }[] {
     for (const [role, group] of actorGroups()) {
         const data = meta.actors[role];
 
-        if (!data || group.visibility === false) continue;
+        // a hidden character is still a body and still simulated: hiding takes it out of sight, nothing else (its soft parts are not drawn, see shownInEditor)
+        if (!data) continue;
 
         out.push({ role, group, text: data.physics && data.physicsOn !== false ? data.physics : collidersOnly(data.physics) });
     }

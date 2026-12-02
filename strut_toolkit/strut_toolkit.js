@@ -16288,6 +16288,32 @@ class PhysicsRig {
 
 /***/ }),
 
+/***/ "./ts/physics/shown.ts":
+/*!*****************************!*\
+  !*** ./ts/physics/shown.ts ***!
+  \*****************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   shownInEditor: () => (/* binding */ shownInEditor)
+/* harmony export */ });
+/**
+ * Whether an element or bone is shown in the editor: neither it nor a bone or character above it has been hidden with the eye. Hiding only takes a thing out of sight; it is
+ * still part of the model, so it is still simulated and still a body (only what is drawn follows this)
+ */
+function shownInEditor(node) {
+    for (let n = node; n && typeof n === 'object'; n = n.parent) {
+        if (n.visibility === false)
+            return false;
+    }
+    return true;
+}
+
+
+/***/ }),
+
 /***/ "./ts/physics/solvers.ts":
 /*!*******************************!*\
   !*** ./ts/physics/solvers.ts ***!
@@ -17541,19 +17567,20 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   withScope: () => (/* binding */ withScope)
 /* harmony export */ });
 /* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
-/* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
-/* harmony import */ var _physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./physics/colliderEdit */ "./ts/physics/colliderEdit.ts");
+/* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
+/* harmony import */ var _physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./physics/colliderEdit */ "./ts/physics/colliderEdit.ts");
 /* harmony import */ var _physics_edit__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./physics/edit */ "./ts/physics/edit.ts");
-/* harmony import */ var _physics_preview__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./physics/preview */ "./ts/physics/preview.ts");
-/* harmony import */ var _physics_math__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physics/math */ "./ts/physics/math.ts");
+/* harmony import */ var _physics_preview__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./physics/preview */ "./ts/physics/preview.ts");
+/* harmony import */ var _physics_math__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./physics/math */ "./ts/physics/math.ts");
 /* harmony import */ var _physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./physics/cubeMesh */ "./ts/physics/cubeMesh.ts");
 /* harmony import */ var _physics_display__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./physics/display */ "./ts/physics/display.ts");
 /* harmony import */ var _physics_motion__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./physics/motion */ "./ts/physics/motion.ts");
-/* harmony import */ var _physics_rig__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./physics/rig */ "./ts/physics/rig.ts");
-/* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
-/* harmony import */ var _physics_history__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./physics/history */ "./ts/physics/history.ts");
-/* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
-/* harmony import */ var _physicsComponents__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./physicsComponents */ "./ts/physicsComponents.ts");
+/* harmony import */ var _physics_rig__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physics/rig */ "./ts/physics/rig.ts");
+/* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
+/* harmony import */ var _physics_history__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./physics/history */ "./ts/physics/history.ts");
+/* harmony import */ var _physics_shown__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./physics/shown */ "./ts/physics/shown.ts");
+/* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
+/* harmony import */ var _physicsComponents__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./physicsComponents */ "./ts/physicsComponents.ts");
 /**
  * The Physics tab: a mode beside Edit, Paint and Animate. Pick a bone in the panel's own bone list, turn it into a spring (jiggle) or a chain (hair, tail) with
  * sliders, add colliders and test shapes, and press Simulate to watch the real model move with the same physics the game runs, driven by a scripted motion or
@@ -17563,6 +17590,7 @@ __webpack_require__.r(__webpack_exports__);
  * <p>
  * Everything here that touches Blockbench or three.js needs a live Blockbench to check; the physics it drives is tested
  */
+
 
 
 
@@ -17943,7 +17971,7 @@ class ClothView {
     }
     /** Draws the simulated cloth and flesh as meshes in the scene, in place of the originals (which are hidden while the simulation runs) */
     draw(rig, source = clothSource()) {
-        var _a, _b, _c, _d, _e, _f;
+        var _a, _b, _c, _d, _e, _f, _g;
         if (!rig || !G.THREE || !((_a = G.Canvas) === null || _a === void 0 ? void 0 : _a.scene))
             return;
         const inputs = source.inputs;
@@ -17953,12 +17981,17 @@ class ClothView {
             const input = inputs.get(key);
             if (!verts || !input)
                 continue;
+            // a hidden element is still simulated (it presses on and is pressed by the rest) but is not drawn
+            if (!(0,_physics_shown__WEBPACK_IMPORTED_MODULE_5__.shownInEditor)(elements.get(key))) {
+                this.drop(key, (_b = elements.get(key)) === null || _b === void 0 ? void 0 : _b.mesh);
+                continue;
+            }
             const animated = rig.clothAnimated.get(key);
             if (animated && animated.length === verts.length) {
                 let far = 0;
                 for (let i = 0; i < verts.length; i++)
                     far = Math.max(far, Math.hypot(verts[i][0] - animated[i][0], verts[i][1] - animated[i][1], verts[i][2] - animated[i][2]));
-                this.shifts.set(String((_c = (_b = elements.get(key)) === null || _b === void 0 ? void 0 : _b.name) !== null && _c !== void 0 ? _c : key), far);
+                this.shifts.set(String((_d = (_c = elements.get(key)) === null || _c === void 0 ? void 0 : _c.name) !== null && _d !== void 0 ? _d : key), far);
             }
             let display = this.clothObjects.get(key);
             if (!display) {
@@ -17967,7 +18000,7 @@ class ClothView {
                 this.clothObjects.set(key, display);
             }
             // the original is kept hidden every frame: Blockbench shows it again whenever it redraws its own visibility
-            const original = (_d = elements.get(key)) === null || _d === void 0 ? void 0 : _d.mesh;
+            const original = (_e = elements.get(key)) === null || _e === void 0 ? void 0 : _e.mesh;
             if (original && original.visible !== false) {
                 original.visible = false;
                 if (!this.hiddenMeshes.includes(original))
@@ -17987,10 +18020,25 @@ class ClothView {
             }
             position.needsUpdate = true;
             const normal = geometry.getAttribute('normal');
-            normal.array.set((0,_physics_display__WEBPACK_IMPORTED_MODULE_4__.smoothNormals)(array, (_f = (_e = geometry.index) === null || _e === void 0 ? void 0 : _e.array) !== null && _f !== void 0 ? _f : [], display.groupOf));
+            normal.array.set((0,_physics_display__WEBPACK_IMPORTED_MODULE_4__.smoothNormals)(array, (_g = (_f = geometry.index) === null || _f === void 0 ? void 0 : _f.array) !== null && _g !== void 0 ? _g : [], display.groupOf));
             normal.needsUpdate = true;
             geometry.computeBoundingSphere();
         }
+    }
+    /** Stops drawing one element: its drawn copy goes, and its original is left as the editor has it (it was hidden by the user, so it is not ours to show again) */
+    drop(key, original) {
+        var _a, _b, _c;
+        const display = this.clothObjects.get(key);
+        if (display) {
+            (_a = display.mesh.parent) === null || _a === void 0 ? void 0 : _a.remove(display.mesh);
+            (_b = display.mesh.geometry) === null || _b === void 0 ? void 0 : _b.dispose();
+            if (display.own)
+                (_c = display.mesh.material) === null || _c === void 0 ? void 0 : _c.dispose();
+            this.clothObjects.delete(key);
+        }
+        const at = this.hiddenMeshes.indexOf(original);
+        if (at >= 0)
+            this.hiddenMeshes.splice(at, 1);
     }
     remove() {
         var _a, _b, _c;
@@ -18019,7 +18067,7 @@ class ActorSimulation {
         /** What was written to each bone last frame, and what it was before: put back at the next frame unless the animation has already replaced it */
         this.written = new Map();
         this.source = withScope(group, () => clothSource());
-        this.rig = withScope(group, () => new _physics_rig__WEBPACK_IMPORTED_MODULE_5__.PhysicsRig(groups().map(g => ({ name: g.name, parent: groupName(g.parent) })), (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text), options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_6__.generateAutoColliders)(autoBones(), options), [...this.source.inputs.values()]));
+        this.rig = withScope(group, () => new _physics_rig__WEBPACK_IMPORTED_MODULE_6__.PhysicsRig(groups().map(g => ({ name: g.name, parent: groupName(g.parent) })), (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text), options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_7__.generateAutoColliders)(autoBones(), options), [...this.source.inputs.values()]));
     }
     /** Things the config asked for that the model cannot do */
     get problems() {
@@ -18054,7 +18102,7 @@ class ActorSimulation {
             this.rig.props = [...shapes];
             this.rig.others = [...others];
             this.rig.clothAnimated = captureCloth(this.rig, this.source);
-            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_7__.qaxisY)(0), seconds);
+            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_8__.qaxisY)(0), seconds);
             for (const g of groups()) {
                 const r = results.get(g.name);
                 if (!r || !g.mesh)
@@ -18107,7 +18155,7 @@ class Session {
         this.raf = 0;
         this.started = 0;
         this.modelSnapshot = null;
-        this.history = new _physics_history__WEBPACK_IMPORTED_MODULE_8__.History();
+        this.history = new _physics_history__WEBPACK_IMPORTED_MODULE_9__.History();
         this.correcting = false;
         this.refreshQueued = false;
         // ---- the JSON window ----
@@ -18128,8 +18176,8 @@ class Session {
     }
     rebuild() {
         const bones = groups().map(g => ({ name: g.name, parent: groupName(g.parent) }));
-        this.rig = new _physics_rig__WEBPACK_IMPORTED_MODULE_5__.PhysicsRig(bones, this.doc, options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_6__.generateAutoColliders)(autoBones(), options), meshInputs());
-        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_9__.checkPhysics)((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.writeDoc)(this.doc), bones.map(b => b.name));
+        this.rig = new _physics_rig__WEBPACK_IMPORTED_MODULE_6__.PhysicsRig(bones, this.doc, options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_7__.generateAutoColliders)(autoBones(), options), meshInputs());
+        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_10__.checkPhysics)((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.writeDoc)(this.doc), bones.map(b => b.name));
         ui.problems = [...check.warnings, ...this.rig.problems];
         ui.summary = (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.summarise)(this.doc);
         this.syncJson();
@@ -18143,11 +18191,11 @@ class Session {
      * "bumps into its own body" or editing a shape changes what is on offer without changing the selection
      */
     refreshTags() {
-        ui.autoMode = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.autoModeOf)(this.doc, ui.selected) : 'auto';
+        ui.autoMode = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.autoModeOf)(this.doc, ui.selected) : 'auto';
         ui.candidates = ui.selected && this.rig ? this.rig.candidateBones(ui.selected) : [];
-        ui.filter = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.boneFilterOf)(this.doc, ui.selected) : { only: [], ignore: [] };
+        ui.filter = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.boneFilterOf)(this.doc, ui.selected) : { only: [], ignore: [] };
         ui.onlyTicked = ui.filter.only.length > 0;
-        ui.limits = ui.selected && ui.kind === 'spring' ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.springLimits)(this.doc, ui.selected) : { x: null, y: null, z: null };
+        ui.limits = ui.selected && ui.kind === 'spring' ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.springLimits)(this.doc, ui.selected) : { x: null, y: null, z: null };
     }
     syncHistory() {
         ui.canUndo = this.history.canUndo;
@@ -18359,7 +18407,7 @@ class Session {
         const nodes = [];
         const visit = (g, depth, parent) => {
             const kids = childGroups(g);
-            nodes.push({ name: g.name, depth, hasKids: kids.length > 0, kind: (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(this.doc, g.name), parent, auto: (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.autoModeOf)(this.doc, g.name) });
+            nodes.push({ name: g.name, depth, hasKids: kids.length > 0, kind: (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(this.doc, g.name), parent, auto: (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.autoModeOf)(this.doc, g.name) });
             for (const k of kids)
                 visit(k, depth + 1, g.name);
         };
@@ -18547,13 +18595,13 @@ class Session {
         this.refreshSelection();
     }
     setAuto(value) {
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.setAutoEnabled)(this.doc, value), 'auto');
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.setAutoEnabled)(this.doc, value), 'auto');
     }
     // ---- the selected bone's collision shapes ----
     /** Lists the selected bone's own shapes and keeps the one being edited if it is still there */
     refreshShapes() {
         var _a, _b;
-        const own = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.collidersOn)(this.doc, ui.selected) : [];
+        const own = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.collidersOn)(this.doc, ui.selected) : [];
         const counts = {};
         ui.shapes = own.map(c => {
             var _a;
@@ -18573,7 +18621,7 @@ class Session {
     addShape(shape) {
         if (!ui.selected)
             return;
-        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.addColliderForm)(this.doc, ui.selected, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.fitForm)(shape, autoBones().find(b => b.name === ui.selected)));
+        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.addColliderForm)(this.doc, ui.selected, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.fitForm)(shape, autoBones().find(b => b.name === ui.selected)));
         ui.shapeIndex = added.index;
         this.commit(added.doc, `shape:${performance.now()}`);
         this.refreshSelection();
@@ -18588,27 +18636,27 @@ class Session {
         else
             form[key][axis] = value;
         ui.form = form;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.updateColliderAt)(this.doc, ui.shapeIndex, form), `collider:${ui.shapeIndex}:${key}${axis}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.updateColliderAt)(this.doc, ui.shapeIndex, form), `collider:${ui.shapeIndex}:${key}${axis}`);
         this.refreshShapes();
     }
     setShapeKind(shape) {
         if (!ui.form || ui.form.shape === shape)
             return;
-        const fitted = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.fitForm)(shape, autoBones().find(b => b.name === ui.selected));
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.updateColliderAt)(this.doc, ui.shapeIndex, Object.assign(Object.assign({}, fitted), { center: ui.form.center })), `collider:${ui.shapeIndex}:kind`);
+        const fitted = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.fitForm)(shape, autoBones().find(b => b.name === ui.selected));
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.updateColliderAt)(this.doc, ui.shapeIndex, Object.assign(Object.assign({}, fitted), { center: ui.form.center })), `collider:${ui.shapeIndex}:kind`);
         this.refreshShapes();
     }
     fitShape() {
         if (!ui.form)
             return;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.updateColliderAt)(this.doc, ui.shapeIndex, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.fitForm)(ui.form.shape, autoBones().find(b => b.name === ui.selected))), `collider:${performance.now()}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.updateColliderAt)(this.doc, ui.shapeIndex, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.fitForm)(ui.form.shape, autoBones().find(b => b.name === ui.selected))), `collider:${performance.now()}`);
         this.refreshShapes();
     }
     duplicateShape() {
         if (!ui.form || !ui.selected)
             return;
         const moved = Object.assign(Object.assign({}, ui.form), { center: [ui.form.center[0] + 1, ui.form.center[1], ui.form.center[2]] });
-        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.addColliderForm)(this.doc, ui.selected, moved);
+        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.addColliderForm)(this.doc, ui.selected, moved);
         ui.shapeIndex = added.index;
         this.commit(added.doc, `shape:${performance.now()}`);
         this.refreshShapes();
@@ -18616,7 +18664,7 @@ class Session {
     deleteShape() {
         if (ui.shapeIndex < 0)
             return;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.removeColliderAt)(this.doc, ui.shapeIndex), `shape:${performance.now()}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.removeColliderAt)(this.doc, ui.shapeIndex), `shape:${performance.now()}`);
         ui.shapeIndex = -1;
         this.refreshShapes();
     }
@@ -18626,7 +18674,7 @@ class Session {
             return;
         let doc = this.doc;
         for (const name of names)
-            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.setAutoMode)(doc, name, mode);
+            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.setAutoMode)(doc, name, mode);
         this.commit(doc, `mode:${names.join(',')}:${performance.now()}`);
         ui.autoMode = mode;
     }
@@ -18639,7 +18687,7 @@ class Session {
     setFilter(filter) {
         let doc = this.doc;
         for (const name of this.targets())
-            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.setBoneFilter)(doc, name, filter);
+            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.setBoneFilter)(doc, name, filter);
         this.commit(doc, `filter:${performance.now()}`);
     }
     /** The bones it bumps into, as the shortest list that says it: nothing written when it is all of them, an allow list when it is a few, a deny list otherwise */
@@ -18683,10 +18731,10 @@ class Session {
         if (kind !== 'collide')
             return 'cannot be picked here.';
         const parents = new Map(groups().map(g => [g.name, groupName(g.parent)]));
-        if (this.targets().some(t => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_6__.isRelated)(bone, t, parents))) {
+        if (this.targets().some(t => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_7__.isRelated)(bone, t, parents))) {
             return 'is above or below this part in the bone tree, so the shape made from it is left out: a part does not bump into what it is built on. Give it a shape of your own in Shapes to use it.';
         }
-        if ((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.autoModeOf)(this.doc, bone) === 'off')
+        if ((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.autoModeOf)(this.doc, bone) === 'off')
             return 'has its shape switched off in Shapes.';
         return 'has no shape for this part to react to (turn on Make shapes from the model in Shapes, or give it a shape of your own).';
     }
@@ -18771,7 +18819,7 @@ class Session {
         this.checkJson(ui.json);
     }
     checkJson(text) {
-        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_9__.checkPhysics)(text, groups().map(g => g.name));
+        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_10__.checkPhysics)(text, groups().map(g => g.name));
         ui.jsonOk = check.document !== null && check.warnings.length === 0;
         ui.jsonProblems = check.document === null ? [] : [...check.warnings];
         ui.jsonStatus = check.document === null ? 'Not valid JSON yet' : check.warnings.length === 0
@@ -18815,7 +18863,7 @@ class Session {
         this.syncJson(true);
     }
     fillJson() {
-        ui.json = (0,_physics_config__WEBPACK_IMPORTED_MODULE_9__.starterPhysics)(groups().map(g => g.name));
+        ui.json = (0,_physics_config__WEBPACK_IMPORTED_MODULE_10__.starterPhysics)(groups().map(g => g.name));
         this.applyJson();
         this.syncJson(true);
     }
@@ -18825,7 +18873,7 @@ class Session {
         let doc = this.doc;
         for (const name of this.targets()) {
             if ((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(doc, name) === 'spring')
-                doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.setSpringLimits)(doc, name, change((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_10__.springLimits)(doc, name)));
+                doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.setSpringLimits)(doc, name, change((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_11__.springLimits)(doc, name)));
         }
         this.commit(doc, key);
         this.refreshSelection();
@@ -18942,8 +18990,8 @@ class Session {
     propShape(p, t) {
         const off = this.offsetOf(p, t);
         const c = [p.x + off[0], p.y + off[1], p.z + off[2]];
-        const turn = (0,_physics_math__WEBPACK_IMPORTED_MODULE_7__.qfromEulerDegrees)([p.rx, p.ry, p.rz]);
-        const axes = [(0,_physics_math__WEBPACK_IMPORTED_MODULE_7__.qrotate)(turn, [1, 0, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_7__.qrotate)(turn, [0, 1, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_7__.qrotate)(turn, [0, 0, 1])];
+        const turn = (0,_physics_math__WEBPACK_IMPORTED_MODULE_8__.qfromEulerDegrees)([p.rx, p.ry, p.rz]);
+        const axes = [(0,_physics_math__WEBPACK_IMPORTED_MODULE_8__.qrotate)(turn, [1, 0, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_8__.qrotate)(turn, [0, 1, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_8__.qrotate)(turn, [0, 0, 1])];
         switch (p.kind) {
             case 'sphere':
                 return { shape: 'sphere', p: c, q: [0, 0, 0], radius: p.size / 2, half: [0, 0, 0], axes };
@@ -19188,7 +19236,7 @@ class Session {
         if (ui.showLimits && ui.selected) {
             const f = frames.get(ui.selected);
             if (ui.kind === 'spring' && f) {
-                const r = (0,_physics_preview__WEBPACK_IMPORTED_MODULE_11__.resolveSpring)((_d = (_c = this.doc.bones) === null || _c === void 0 ? void 0 : _c[ui.selected]) !== null && _d !== void 0 ? _d : {});
+                const r = (0,_physics_preview__WEBPACK_IMPORTED_MODULE_12__.resolveSpring)((_d = (_c = this.doc.bones) === null || _c === void 0 ? void 0 : _c[ui.selected]) !== null && _d !== void 0 ? _d : {});
                 const lever = [r.params.tip[0] * r.params.length, r.params.tip[1] * r.params.length, r.params.tip[2] * r.params.length];
                 const colours = [0xff5050, 0x50e050, 0x5080ff];
                 ['x', 'y', 'z'].forEach((axis, i) => {
@@ -19370,7 +19418,7 @@ class Session {
             this.rig.props = ui.props.map(p => this.propShape(p, t));
             this.keepGizmo();
             const frames = this.captureFrames();
-            const root = (0,_physics_math__WEBPACK_IMPORTED_MODULE_7__.qaxisY)(m.yaw);
+            const root = (0,_physics_math__WEBPACK_IMPORTED_MODULE_8__.qaxisY)(m.yaw);
             if (ui.camMode !== 'off') {
                 const bone = ui.camMode === 'bone' && ui.selected ? frames.get(ui.selected) : undefined;
                 const at = bone ? [bone.origin[0] * U, bone.origin[1] * U, bone.origin[2] * U] : model ? [model.position.x, model.position.y, model.position.z] : null;
@@ -19422,16 +19470,16 @@ function loadPhysicsTab() {
     var _a, _b, _c;
     if (!G.Mode || !G.Panel)
         return;
-    css = G.Blockbench.addCSS(_physicsPanels__WEBPACK_IMPORTED_MODULE_12__.CSS);
+    css = G.Blockbench.addCSS(_physicsPanels__WEBPACK_IMPORTED_MODULE_13__.CSS);
     // each window is a panel of its own, all showing the same state
-    panels = _physicsComponents__WEBPACK_IMPORTED_MODULE_13__.WINDOWS.map(w => new G.Panel(w.panel, {
+    panels = _physicsComponents__WEBPACK_IMPORTED_MODULE_14__.WINDOWS.map(w => new G.Panel(w.panel, {
         name: w.name,
         icon: w.icon,
         growable: true,
         resizable: true,
         condition: { modes: [MODE_ID] },
         default_position: Object.assign({ float_position: [0, 0], float_size: [340, w.position.height] }, w.position),
-        component: (0,_physicsComponents__WEBPACK_IMPORTED_MODULE_13__.windowComponent)(w.id, ui, session),
+        component: (0,_physicsComponents__WEBPACK_IMPORTED_MODULE_14__.windowComponent)(w.id, ui, session),
     }));
     mode = new G.Mode(MODE_ID, {
         name: 'Physics',
@@ -20344,7 +20392,7 @@ function collidersOnly(text) {
     void flesh;
     return JSON.stringify(Object.assign(Object.assign({}, kept), { autoColliders: (_a = kept.autoColliders) !== null && _a !== void 0 ? _a : true }));
 }
-/** The characters shown in the preview: every visible one is a body, and the ones with physics on are simulated */
+/** The characters of the preview: every one is a body, hidden or not, and the ones with physics on are simulated */
 function wanted() {
     const meta = (0,_stageProject__WEBPACK_IMPORTED_MODULE_1__.readMeta)();
     if (!meta)
@@ -20352,7 +20400,8 @@ function wanted() {
     const out = [];
     for (const [role, group] of (0,_stageProject__WEBPACK_IMPORTED_MODULE_1__.actorGroups)()) {
         const data = meta.actors[role];
-        if (!data || group.visibility === false)
+        // a hidden character is still a body and still simulated: hiding takes it out of sight, nothing else (its soft parts are not drawn, see shownInEditor)
+        if (!data)
             continue;
         out.push({ role, group, text: data.physics && data.physicsOn !== false ? data.physics : collidersOnly(data.physics) });
     }
