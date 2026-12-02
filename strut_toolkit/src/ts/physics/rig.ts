@@ -179,6 +179,11 @@ export class PhysicsRig {
     props: Placed[] = [];
     /** The body shapes of other models in the world (blocks), which parts that collide with {@code other} are pressed by: the other characters of a previewed scene */
     others: Placed[] = [];
+    /**
+     * What this model's body is to other models, when it is not its own colliders: the game publishes every model's body as one mesh shape a bone, made with the
+     * default options whatever the model's own physics says ({@code BodyPublisher}), and a previewed scene does the same
+     */
+    bodySpecs: readonly ColliderSpec[] | null = null;
     /** Slow motion factor, 1 is real time */
     timeScale = 1;
     /** How many fixed steps the last update took (a frame shorter than a step takes none) */
@@ -563,21 +568,38 @@ export class PhysicsRig {
         const all: { spec: ColliderSpec; generated: boolean }[] = [...this.authored.map(spec => ({ spec, generated: false })), ...this.auto.map(spec => ({ spec, generated: true }))];
 
         for (const { spec, generated } of all) {
-            const frame = this.frames.get(spec.bone);
+            const shape = this.place(spec, offset);
 
-            if (!frame) continue;
-
-            const at = (local: V3): V3 => add(add(frame.origin, qrotate(frame.orientation, scale(local, 1 / 16))), offset);
-            const turn = spec.rotation ? qmul(frame.orientation, qfromEulerDegrees(spec.rotation)) : frame.orientation;
-            const shape: Placed = {
-                shape: spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
-                half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
-                axes: [qrotate(turn, [1, 0, 0]), qrotate(turn, [0, 1, 0]), qrotate(turn, [0, 0, 1])],
-            };
+            if (!shape) continue;
 
             (shape as any).generated = generated;
             this.placed.push({ spec, shape });
         }
+    }
+
+    /** One collider on its bone as the bone is now, in the world (blocks), or null when the bone is not posed */
+    private place(spec: ColliderSpec, offset: V3): Placed | null {
+        const frame = this.frames.get(spec.bone);
+
+        if (!frame) return null;
+
+        const at = (local: V3): V3 => add(add(frame.origin, qrotate(frame.orientation, scale(local, 1 / 16))), offset);
+        const turn = spec.rotation ? qmul(frame.orientation, qfromEulerDegrees(spec.rotation)) : frame.orientation;
+        const axes = [qrotate(turn, [1, 0, 0]), qrotate(turn, [0, 1, 0]), qrotate(turn, [0, 0, 1])];
+
+        if (spec.shape === 'mesh' && spec.field) {
+            // the field is in the bone's space, from its pivot, in blocks: q is the pivot, p and radius the grid's bounding sphere
+            const f = spec.field;
+            const pivot = add(frame.origin, offset);
+
+            return { shape: 'mesh', p: add(pivot, qrotate(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f };
+        }
+
+        return {
+            shape: spec.shape === 'mesh' ? 'box' : spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
+            half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
+            axes,
+        };
     }
 
     private floorShape(): Placed | null {
@@ -724,6 +746,8 @@ export class PhysicsRig {
 
     /** This model's own body shapes at the pose it was last updated to (world, blocks): what the soft parts of other models press on */
     bodies(): Placed[] {
+        if (this.bodySpecs) return this.bodySpecs.map(spec => this.place(spec, [0, 0, 0])).filter((s): s is Placed => s !== null);
+
         this.placeShapes([0, 0, 0]);
 
         return this.placed.filter(entry => entry.spec.layer === 'body').map(entry => entry.shape);

@@ -10779,6 +10779,14 @@ function generateAutoColliders(bones, options = DEFAULT_AUTO) {
             continue;
         if (bone.cubes.length === 0 && bone.meshVertices.length === 0)
             continue;
+        const field = options.fields && mode === 'auto' ? bone.field : null;
+        if (field) {
+            found.push({
+                collider: { bone: bone.name, shape: 'mesh', field, a: [0, 0, 0], b: [0, 0, 0], radius: 0, layer: options.layer },
+                volume: (field.nx - 1) * (field.ny - 1) * (field.nz - 1) * field.cell * field.cell * field.cell,
+            });
+            continue;
+        }
         const exact = mode === 'exact' || (mode === 'auto' && bone.cubes.length <= options.maxCubes);
         if (bone.meshVertices.length === 0 && exact) {
             for (const corners of bone.cubes) {
@@ -10825,8 +10833,10 @@ function generateAutoColliders(bones, options = DEFAULT_AUTO) {
     }
     found.sort((x, y) => y.volume - x.volume);
     const kept = (_d = options.keep) !== null && _d !== void 0 ? _d : [];
-    const biggest = found.slice(0, options.maxShapes);
-    const rest = found.slice(options.maxShapes).filter(f => kept.includes(f.collider.bone));
+    // a field is one shape a bone, however detailed the bone: there is room for every bone of a model
+    const limit = options.fields ? Math.max(options.maxShapes, 256) : options.maxShapes;
+    const biggest = found.slice(0, limit);
+    const rest = found.slice(limit).filter(f => kept.includes(f.collider.bone));
     return [...biggest, ...rest].map(f => f.collider);
 }
 /** Whether {@code shapeBone} is {@code partBone}, one of its ancestors or one of its descendants (by parent name), so a part skips the shapes it is built on */
@@ -15054,6 +15064,344 @@ const qaxisY = (radians) => [0, Math.sin(radians / 2), 0, Math.cos(radians / 2)]
 
 /***/ }),
 
+/***/ "./ts/physics/meshSdf.ts":
+/*!*******************************!*\
+  !*** ./ts/physics/meshSdf.ts ***!
+  \*******************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   BAND: () => (/* binding */ BAND),
+/* harmony export */   MAX_DIM: () => (/* binding */ MAX_DIM),
+/* harmony export */   MIN_CELL: () => (/* binding */ MIN_CELL),
+/* harmony export */   MIN_EXTENT: () => (/* binding */ MIN_EXTENT),
+/* harmony export */   MeshSdf: () => (/* binding */ MeshSdf),
+/* harmony export */   buildBoneSdf: () => (/* binding */ buildBoneSdf),
+/* harmony export */   buildMeshSdf: () => (/* binding */ buildMeshSdf),
+/* harmony export */   closestPoint2: () => (/* binding */ closestPoint2)
+/* harmony export */ });
+/**
+ * A signed distance field of a triangle mesh on a regular grid: how far a point is from the surface (negative inside) and which way is out. A line-for-line port of
+ * the game's {@code MeshSdf} and the building half of {@code ModelSdfs}, so the preview's bodies are the shapes the game's bodies are (a bone's own geometry, not a
+ * box or capsule around it). No Blockbench globals
+ */
+/** The finest cell, in blocks: half of a model pixel */
+const MIN_CELL = 1 / 32;
+/** How far from the surface a field is meaningful, blocks */
+const BAND = 0.25;
+/** The most cells along the longest side of a bone's grid */
+const MAX_DIM = 64;
+/** A bone this small on its longest side (model units) is not worth a shape */
+const MIN_EXTENT = 1.0;
+const f32 = Math.fround;
+class MeshSdf {
+    constructor(ox, oy, oz, cell, nx, ny, nz, value, band) {
+        this.ox = ox;
+        this.oy = oy;
+        this.oz = oz;
+        this.cell = cell;
+        this.nx = nx;
+        this.ny = ny;
+        this.nz = nz;
+        this.value = value;
+        this.band = band;
+        const ex = f32((nx - 1) * cell * 0.5);
+        const ey = f32((ny - 1) * cell * 0.5);
+        const ez = f32((nz - 1) * cell * 0.5);
+        this.cx = f32(ox + ex);
+        this.cy = f32(oy + ey);
+        this.cz = f32(oz + ez);
+        this.radius = f32(Math.sqrt(ex * ex + ey * ey + ez * ez));
+    }
+    get nodes() {
+        return this.value.length;
+    }
+    /** The signed distance at a bone-local point, the band when it is outside the grid */
+    distance(x, y, z) {
+        const fx = (x - this.ox) / this.cell;
+        const fy = (y - this.oy) / this.cell;
+        const fz = (z - this.oz) / this.cell;
+        if (fx < 0 || fy < 0 || fz < 0 || fx >= this.nx - 1 || fy >= this.ny - 1 || fz >= this.nz - 1)
+            return this.band;
+        const i = Math.floor(fx);
+        const j = Math.floor(fy);
+        const k = Math.floor(fz);
+        const tx = fx - i;
+        const ty = fy - j;
+        const tz = fz - k;
+        const s = (k * this.ny + j) * this.nx + i;
+        const ys = this.nx;
+        const zs = this.nx * this.ny;
+        const v = this.value;
+        const c00 = v[s] + (v[s + 1] - v[s]) * tx;
+        const c10 = v[s + ys] + (v[s + ys + 1] - v[s + ys]) * tx;
+        const c01 = v[s + zs] + (v[s + zs + 1] - v[s + zs]) * tx;
+        const c11 = v[s + ys + zs] + (v[s + ys + zs + 1] - v[s + ys + zs]) * tx;
+        const c0 = c00 + (c10 - c00) * ty;
+        const c1 = c01 + (c11 - c01) * ty;
+        return c0 + (c1 - c0) * tz;
+    }
+    /**
+     * The signed distance at a bone-local point and, in {@code normal}, the unit direction in which it grows (out of the surface). The normal is left alone and the
+     * distance is the band when the point is outside the grid
+     */
+    distanceAndNormal(x, y, z, normal) {
+        const fx = (x - this.ox) / this.cell;
+        const fy = (y - this.oy) / this.cell;
+        const fz = (z - this.oz) / this.cell;
+        if (fx < 0 || fy < 0 || fz < 0 || fx >= this.nx - 1 || fy >= this.ny - 1 || fz >= this.nz - 1)
+            return this.band;
+        const i = Math.floor(fx);
+        const j = Math.floor(fy);
+        const k = Math.floor(fz);
+        const tx = fx - i;
+        const ty = fy - j;
+        const tz = fz - k;
+        const s = (k * this.ny + j) * this.nx + i;
+        const ys = this.nx;
+        const zs = this.nx * this.ny;
+        const v = this.value;
+        const v000 = v[s];
+        const v100 = v[s + 1];
+        const v010 = v[s + ys];
+        const v110 = v[s + ys + 1];
+        const v001 = v[s + zs];
+        const v101 = v[s + zs + 1];
+        const v011 = v[s + ys + zs];
+        const v111 = v[s + ys + zs + 1];
+        // the analytic gradient of the trilinear blend
+        const gx = ((v100 - v000) * (1 - ty) + (v110 - v010) * ty) * (1 - tz) + ((v101 - v001) * (1 - ty) + (v111 - v011) * ty) * tz;
+        const gy = ((v010 - v000) * (1 - tx) + (v110 - v100) * tx) * (1 - tz) + ((v011 - v001) * (1 - tx) + (v111 - v101) * tx) * tz;
+        const gz = ((v001 - v000) * (1 - tx) + (v101 - v100) * tx) * (1 - ty) + ((v011 - v010) * (1 - tx) + (v111 - v110) * tx) * ty;
+        const len = Math.sqrt(gx * gx + gy * gy + gz * gz);
+        if (len > 1e-9) {
+            normal[0] = gx / len;
+            normal[1] = gy / len;
+            normal[2] = gz / len;
+        }
+        else {
+            // deep inside, where the field is flat: away from the middle of the grid
+            const dx = x - this.cx;
+            const dy = y - this.cy;
+            const dz = z - this.cz;
+            const dl = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            normal[0] = dl > 1e-9 ? dx / dl : 0;
+            normal[1] = dl > 1e-9 ? dy / dl : 1;
+            normal[2] = dl > 1e-9 ? dz / dl : 0;
+        }
+        const c00 = v000 + (v100 - v000) * tx;
+        const c10 = v010 + (v110 - v010) * tx;
+        const c01 = v001 + (v101 - v001) * tx;
+        const c11 = v011 + (v111 - v011) * tx;
+        const c0 = c00 + (c10 - c00) * ty;
+        const c1 = c01 + (c11 - c01) * ty;
+        return c0 + (c1 - c0) * tz;
+    }
+}
+/**
+ * @param triangles Nine numbers a triangle (three corners, x y z each), in the space the field is wanted in (blocks)
+ * @param band How far from the surface the field is meaningful, blocks
+ * @param maxDim The most cells along the longest side
+ */
+function buildMeshSdf(triangles, count, band = BAND, maxDim = MAX_DIM) {
+    if (count <= 0)
+        return null;
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 9; i += 3) {
+        for (let a = 0; a < 3; a++) {
+            lo[a] = Math.min(lo[a], triangles[i + a]);
+            hi[a] = Math.max(hi[a], triangles[i + a]);
+        }
+    }
+    let extent = 0;
+    for (let a = 0; a < 3; a++)
+        extent = Math.max(extent, f32(hi[a] - lo[a] + 2 * band));
+    const cell = f32(Math.max(MIN_CELL, f32(extent / Math.max(8, maxDim))));
+    const ox = f32(lo[0] - band);
+    const oy = f32(lo[1] - band);
+    const oz = f32(lo[2] - band);
+    const nx = Math.ceil(f32(f32(hi[0] - lo[0] + 2 * band) / cell)) + 1;
+    const ny = Math.ceil(f32(f32(hi[1] - lo[1] + 2 * band) / cell)) + 1;
+    const nz = Math.ceil(f32(f32(hi[2] - lo[2] + 2 * band) / cell)) + 1;
+    const dist2 = new Float32Array(nx * ny * nz).fill(band * band);
+    nearest(triangles, count, ox, oy, oz, cell, nx, ny, nz, band, dist2);
+    const votes = new Uint8Array(dist2.length);
+    for (const axis of [0, 1, 2])
+        vote(triangles, count, ox, oy, oz, cell, nx, ny, nz, votes, axis);
+    const value = dist2;
+    for (let i = 0; i < value.length; i++) {
+        const d = Math.sqrt(dist2[i]);
+        value[i] = votes[i] >= 2 ? -d : d;
+    }
+    return new MeshSdf(ox, oy, oz, cell, nx, ny, nz, value, band);
+}
+function nearest(t, count, ox, oy, oz, cell, nx, ny, nz, band, dist2) {
+    const origin = [ox, oy, oz];
+    const size = [nx, ny, nz];
+    const from = [0, 0, 0];
+    const to = [0, 0, 0];
+    for (let tri = 0; tri < count; tri++) {
+        const b = tri * 9;
+        for (let a = 0; a < 3; a++) {
+            const lo = f32(Math.min(t[b + a], t[b + 3 + a], t[b + 6 + a]) - band);
+            const hi = f32(Math.max(t[b + a], t[b + 3 + a], t[b + 6 + a]) + band);
+            from[a] = Math.max(0, Math.floor((lo - origin[a]) / cell));
+            to[a] = Math.min(size[a] - 1, Math.ceil((hi - origin[a]) / cell));
+        }
+        for (let k = from[2]; k <= to[2]; k++) {
+            const pz = oz + k * cell;
+            for (let j = from[1]; j <= to[1]; j++) {
+                const py = oy + j * cell;
+                const row = (k * ny + j) * nx;
+                for (let i = from[0]; i <= to[0]; i++) {
+                    const d2 = closestPoint2(ox + i * cell, py, pz, t[b], t[b + 1], t[b + 2], t[b + 3], t[b + 4], t[b + 5], t[b + 6], t[b + 7], t[b + 8]);
+                    if (d2 < dist2[row + i])
+                        dist2[row + i] = d2;
+                }
+            }
+        }
+    }
+}
+/** The squared distance from p to triangle abc (Ericson, Real-Time Collision Detection 5.1.5) */
+function closestPoint2(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) {
+    const d = (x, y, z) => (px - x) * (px - x) + (py - y) * (py - y) + (pz - z) * (pz - z);
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abz = bz - az;
+    const acx = cx - ax;
+    const acy = cy - ay;
+    const acz = cz - az;
+    const apx = px - ax;
+    const apy = py - ay;
+    const apz = pz - az;
+    const d1 = abx * apx + aby * apy + abz * apz;
+    const d2 = acx * apx + acy * apy + acz * apz;
+    if (d1 <= 0 && d2 <= 0)
+        return d(ax, ay, az);
+    const bpx = px - bx;
+    const bpy = py - by;
+    const bpz = pz - bz;
+    const d3 = abx * bpx + aby * bpy + abz * bpz;
+    const d4 = acx * bpx + acy * bpy + acz * bpz;
+    if (d3 >= 0 && d4 <= d3)
+        return d(bx, by, bz);
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+        const v = d1 / (d1 - d3);
+        return d(ax + abx * v, ay + aby * v, az + abz * v);
+    }
+    const cpx = px - cx;
+    const cpy = py - cy;
+    const cpz = pz - cz;
+    const d5 = abx * cpx + aby * cpy + abz * cpz;
+    const d6 = acx * cpx + acy * cpy + acz * cpz;
+    if (d6 >= 0 && d5 <= d6)
+        return d(cx, cy, cz);
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+        const w = d2 / (d2 - d6);
+        return d(ax + acx * w, ay + acy * w, az + acz * w);
+    }
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+        const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return d(bx + (cx - bx) * w, by + (cy - by) * w, bz + (cz - bz) * w);
+    }
+    const denom = 1 / (va + vb + vc);
+    const v = vb * denom;
+    const w = vc * denom;
+    return d(ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w);
+}
+/** Adds one to {@code votes} at every node a ray along {@code axis} from outside the grid reaches after crossing the surface an odd number of times */
+function vote(t, count, ox, oy, oz, cell, nx, ny, nz, votes, axis) {
+    var _a;
+    var _b;
+    const u = (axis + 1) % 3;
+    const v = (axis + 2) % 3;
+    const origin = [ox, oy, oz];
+    const size = [nx, ny, nz];
+    const nu = size[u];
+    const nv = size[v];
+    const na = size[axis];
+    const hits = new Array(nu * nv);
+    // the rays are nudged off the lattice, so one never runs exactly along an edge or through a corner that two triangles share
+    const ju = cell * 0.0173;
+    const jv = cell * 0.0291;
+    for (let tri = 0; tri < count; tri++) {
+        const b = tri * 9;
+        const a0 = t[b + axis];
+        const a1 = t[b + 3 + axis];
+        const a2 = t[b + 6 + axis];
+        const u0 = t[b + u];
+        const u1 = t[b + 3 + u];
+        const u2 = t[b + 6 + u];
+        const v0 = t[b + v];
+        const v1 = t[b + 3 + v];
+        const v2 = t[b + 6 + v];
+        const area = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
+        if (Math.abs(area) < 1e-12)
+            continue;
+        const j0 = Math.max(0, Math.ceil((Math.min(u0, u1, u2) - origin[u] - ju) / cell));
+        const j1 = Math.min(nu - 1, Math.floor((Math.max(u0, u1, u2) - origin[u] - ju) / cell));
+        const k0 = Math.max(0, Math.ceil((Math.min(v0, v1, v2) - origin[v] - jv) / cell));
+        const k1 = Math.min(nv - 1, Math.floor((Math.max(v0, v1, v2) - origin[v] - jv) / cell));
+        for (let k = k0; k <= k1; k++) {
+            const pv = origin[v] + k * cell + jv;
+            for (let j = j0; j <= j1; j++) {
+                const pu = origin[u] + j * cell + ju;
+                const w0 = ((u1 - pu) * (v2 - pv) - (u2 - pu) * (v1 - pv)) / area;
+                const w1 = ((u2 - pu) * (v0 - pv) - (u0 - pu) * (v2 - pv)) / area;
+                const w2 = 1 - w0 - w1;
+                if (w0 < 0 || w1 < 0 || w2 < 0)
+                    continue;
+                ((_a = hits[_b = k * nu + j]) !== null && _a !== void 0 ? _a : (hits[_b] = [])).push(f32(w0 * a0 + w1 * a1 + w2 * a2));
+            }
+        }
+    }
+    for (let k = 0; k < nv; k++) {
+        for (let j = 0; j < nu; j++) {
+            const list = hits[k * nu + j];
+            if (!list)
+                continue;
+            list.sort((x, y) => x - y);
+            let passed = 0;
+            for (let a = 0; a < na; a++) {
+                const at = f32(origin[axis] + a * cell);
+                while (passed < list.length && list[passed] < at)
+                    passed++;
+                if ((passed & 1) === 1)
+                    votes[axis === 0 ? (k * ny + j) * nx + a : axis === 1 ? (j * ny + a) * nx + k : (a * ny + k) * nx + j]++;
+            }
+        }
+    }
+}
+/**
+ * The field of one bone's own geometry, as the game makes it ({@code ModelSdfs.buildBone}), or null if the bone is too small to be worth a shape
+ *
+ * @param triangles Nine numbers a triangle, bone-local blocks (relative to the bone's pivot)
+ */
+function buildBoneSdf(triangles) {
+    const count = Math.floor(triangles.length / 9);
+    if (count === 0)
+        return null;
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 9; i += 3) {
+        for (let a = 0; a < 3; a++) {
+            lo[a] = Math.min(lo[a], triangles[i + a]);
+            hi[a] = Math.max(hi[a], triangles[i + a]);
+        }
+    }
+    const extent = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 16;
+    return extent < MIN_EXTENT ? null : buildMeshSdf(triangles, count);
+}
+
+
+/***/ }),
+
 /***/ "./ts/physics/motion.ts":
 /*!******************************!*\
   !*** ./ts/physics/motion.ts ***!
@@ -15600,6 +15948,11 @@ class PhysicsRig {
         this.props = [];
         /** The body shapes of other models in the world (blocks), which parts that collide with {@code other} are pressed by: the other characters of a previewed scene */
         this.others = [];
+        /**
+         * What this model's body is to other models, when it is not its own colliders: the game publishes every model's body as one mesh shape a bone, made with the
+         * default options whatever the model's own physics says ({@code BodyPublisher}), and a previewed scene does the same
+         */
+        this.bodySpecs = null;
         /** Slow motion factor, 1 is real time */
         this.timeScale = 1;
         /** How many fixed steps the last update took (a frame shorter than a step takes none) */
@@ -15906,19 +16259,32 @@ class PhysicsRig {
         this.placed = [];
         const all = [...this.authored.map(spec => ({ spec, generated: false })), ...this.auto.map(spec => ({ spec, generated: true }))];
         for (const { spec, generated } of all) {
-            const frame = this.frames.get(spec.bone);
-            if (!frame)
+            const shape = this.place(spec, offset);
+            if (!shape)
                 continue;
-            const at = (local) => (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)((0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(frame.origin, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, (0,_math__WEBPACK_IMPORTED_MODULE_0__.scale)(local, 1 / 16))), offset);
-            const turn = spec.rotation ? (0,_math__WEBPACK_IMPORTED_MODULE_0__.qmul)(frame.orientation, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qfromEulerDegrees)(spec.rotation)) : frame.orientation;
-            const shape = {
-                shape: spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
-                half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
-                axes: [(0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [1, 0, 0]), (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [0, 1, 0]), (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [0, 0, 1])],
-            };
             shape.generated = generated;
             this.placed.push({ spec, shape });
         }
+    }
+    /** One collider on its bone as the bone is now, in the world (blocks), or null when the bone is not posed */
+    place(spec, offset) {
+        const frame = this.frames.get(spec.bone);
+        if (!frame)
+            return null;
+        const at = (local) => (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)((0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(frame.origin, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, (0,_math__WEBPACK_IMPORTED_MODULE_0__.scale)(local, 1 / 16))), offset);
+        const turn = spec.rotation ? (0,_math__WEBPACK_IMPORTED_MODULE_0__.qmul)(frame.orientation, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qfromEulerDegrees)(spec.rotation)) : frame.orientation;
+        const axes = [(0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [1, 0, 0]), (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [0, 1, 0]), (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [0, 0, 1])];
+        if (spec.shape === 'mesh' && spec.field) {
+            // the field is in the bone's space, from its pivot, in blocks: q is the pivot, p and radius the grid's bounding sphere
+            const f = spec.field;
+            const pivot = (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(frame.origin, offset);
+            return { shape: 'mesh', p: (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(pivot, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f };
+        }
+        return {
+            shape: spec.shape === 'mesh' ? 'box' : spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
+            half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
+            axes,
+        };
     }
     floorShape() {
         if (!this.floor)
@@ -16040,6 +16406,8 @@ class PhysicsRig {
     }
     /** This model's own body shapes at the pose it was last updated to (world, blocks): what the soft parts of other models press on */
     bodies() {
+        if (this.bodySpecs)
+            return this.bodySpecs.map(spec => this.place(spec, [0, 0, 0])).filter((s) => s !== null);
         this.placeShapes([0, 0, 0]);
         return this.placed.filter(entry => entry.spec.layer === 'body').map(entry => entry.shape);
     }
@@ -16358,6 +16726,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   SpringState: () => (/* binding */ SpringState),
 /* harmony export */   chainStep: () => (/* binding */ chainStep),
 /* harmony export */   pushOut: () => (/* binding */ pushOut),
+/* harmony export */   signedDistance: () => (/* binding */ signedDistance),
 /* harmony export */   springStep: () => (/* binding */ springStep)
 /* harmony export */ });
 /**
@@ -16470,9 +16839,121 @@ function pushFromBox(s, x, r) {
         x[axis] = s.p[axis] + out[0] * s.axes[0][axis] + out[1] * s.axes[1][axis] + out[2] * s.axes[2][axis];
     return true;
 }
+/**
+ * Out of the model's own surface (the game's {@code pushFromMesh}): the field says how deep the ball is and which way is out; a ball deeper in than the field reaches
+ * is moved and asked again, a few times
+ */
+function pushFromMesh(s, x, r) {
+    const sdf = s.sdf;
+    if (!sdf)
+        return false;
+    const bx = x[0] - s.p[0];
+    const by = x[1] - s.p[1];
+    const bz = x[2] - s.p[2];
+    const within = s.radius + r;
+    if (bx * bx + by * by + bz * bz > within * within)
+        return false;
+    const m = s.axes;
+    const n = [0, 0, 0];
+    let moved = false;
+    for (let pass = 0; pass < 6; pass++) {
+        const dx = x[0] - s.q[0];
+        const dy = x[1] - s.q[1];
+        const dz = x[2] - s.q[2];
+        const distance = sdf.distanceAndNormal(dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2], n);
+        if (distance >= r || distance >= sdf.band - 1e-6)
+            return moved;
+        const push = r - distance;
+        for (let a = 0; a < 3; a++)
+            x[a] += (m[0][a] * n[0] + m[1][a] * n[1] + m[2][a] * n[2]) * push;
+        moved = true;
+    }
+    return moved;
+}
+function fromPoint(x, cx, cy, cz, gradient) {
+    const dx = x[0] - cx;
+    const dy = x[1] - cy;
+    const dz = x[2] - cz;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d < 1e-9) {
+        gradient[0] = 0;
+        gradient[1] = 1;
+        gradient[2] = 0;
+        return 0;
+    }
+    gradient[0] = dx / d;
+    gradient[1] = dy / d;
+    gradient[2] = dz / d;
+    return d;
+}
+/**
+ * How far {@code x} is outside the shape (negative inside), and in {@code gradient} the unit way out: the game's {@code Collider.signedDistance}. A mesh's field reads
+ * its band (and leaves the gradient alone) where the point is outside its grid
+ */
+function signedDistance(s, x, gradient) {
+    switch (s.shape) {
+        case 'sphere':
+            return fromPoint(x, s.p[0], s.p[1], s.p[2], gradient) - s.radius;
+        case 'capsule': {
+            const ab = [s.q[0] - s.p[0], s.q[1] - s.p[1], s.q[2] - s.p[2]];
+            const len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            let t = len2 < 1e-12 ? 0 : ((x[0] - s.p[0]) * ab[0] + (x[1] - s.p[1]) * ab[1] + (x[2] - s.p[2]) * ab[2]) / len2;
+            t = Math.max(0, Math.min(1, t));
+            return fromPoint(x, s.p[0] + ab[0] * t, s.p[1] + ab[1] * t, s.p[2] + ab[2] * t, gradient) - s.radius;
+        }
+        case 'box': {
+            const m = s.axes;
+            const dx = x[0] - s.p[0];
+            const dy = x[1] - s.p[1];
+            const dz = x[2] - s.p[2];
+            const l = [dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2]];
+            const q = [Math.abs(l[0]) - s.half[0], Math.abs(l[1]) - s.half[1], Math.abs(l[2]) - s.half[2]];
+            const g = [0, 0, 0];
+            let distance;
+            if (q[0] > 0 || q[1] > 0 || q[2] > 0) {
+                for (let a = 0; a < 3; a++)
+                    g[a] = Math.max(q[a], 0) * Math.sign(l[a]);
+                distance = Math.hypot(g[0], g[1], g[2]);
+                for (let a = 0; a < 3; a++)
+                    g[a] /= distance;
+            }
+            else {
+                // inside: out through the nearest face
+                distance = Math.max(q[0], q[1], q[2]);
+                g[0] = distance === q[0] ? Math.sign(l[0]) : 0;
+                g[1] = distance !== q[0] && distance === q[1] ? Math.sign(l[1]) : 0;
+                g[2] = distance !== q[0] && distance !== q[1] ? Math.sign(l[2]) : 0;
+                if (g[0] === 0 && g[1] === 0 && g[2] === 0)
+                    g[1] = 1;
+            }
+            for (let a = 0; a < 3; a++)
+                gradient[a] = m[0][a] * g[0] + m[1][a] * g[1] + m[2][a] * g[2];
+            return distance;
+        }
+        case 'mesh': {
+            const sdf = s.sdf;
+            if (!sdf)
+                return Number.MAX_VALUE;
+            const m = s.axes;
+            const dx = x[0] - s.q[0];
+            const dy = x[1] - s.q[1];
+            const dz = x[2] - s.q[2];
+            const n = [0, 0, 0];
+            const distance = sdf.distanceAndNormal(dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2], n);
+            if (distance < sdf.band) {
+                for (let a = 0; a < 3; a++)
+                    gradient[a] = m[0][a] * n[0] + m[1][a] * n[1] + m[2][a] * n[2];
+            }
+            return distance;
+        }
+    }
+    return Number.MAX_VALUE;
+}
 /** If a ball of {@code r} at {@code x} is inside the shape, moves it to the nearest place it just touches and returns true */
 function pushOut(s, x, r) {
     switch (s.shape) {
+        case 'mesh':
+            return pushFromMesh(s, x, r);
         case 'sphere':
             return pushFromPoint(x, s.p[0], s.p[1], s.p[2], s.radius + r);
         case 'capsule': {
@@ -16734,28 +17215,31 @@ function wrapsBone(params, name) {
     return params.bones.some(p => (0,_autoColliders__WEBPACK_IMPORTED_MODULE_0__.matches)(p, name)) || params.rows.some(row => row.includes(name));
 }
 /**
- * How far to move {@code point} to be at least {@code margin} outside every shape: out along the way off the one it is deepest in, by how far inside (or near) it is.
- * Returns the move, or null when nothing is near. Everything is in one space (blocks)
+ * How far to move {@code point} to be at least {@code margin} outside every shape: out along the way off the nearest one, by how far inside (or near) it is, as the
+ * game's {@code WrapSolver.push}. Returns the move, or null when nothing is near. Everything is in one space (blocks)
  */
 function wrapPush(shapes, point, margin, reach, maxMove) {
-    let best = null;
-    let bestLength = 0;
+    let best = Number.MAX_VALUE;
+    const g = [0, 0, 0];
+    const bestGradient = [0, 0, 0];
     for (const shape of shapes) {
-        const at = [point[0], point[1], point[2]];
-        if (!(0,_solvers__WEBPACK_IMPORTED_MODULE_1__.pushOut)(shape, at, margin))
-            continue;
-        const move = [at[0] - point[0], at[1] - point[1], at[2] - point[2]];
-        const length = Math.hypot(move[0], move[1], move[2]);
-        if (length > bestLength) {
-            bestLength = length;
-            best = move;
+        const d = (0,_solvers__WEBPACK_IMPORTED_MODULE_1__.signedDistance)(shape, point, g);
+        if (d < best) {
+            best = d;
+            bestGradient[0] = g[0];
+            bestGradient[1] = g[1];
+            bestGradient[2] = g[2];
         }
     }
-    // a shape's own push already means the point is within the margin of it, which is nearer than any reach
-    if (!best || bestLength < 1e-9 || reach <= 0)
+    if (best >= margin || best > reach)
         return null;
-    const k = Math.min(maxMove, bestLength) / bestLength;
-    return [best[0] * k, best[1] * k, best[2] * k];
+    const length = Math.hypot(bestGradient[0], bestGradient[1], bestGradient[2]);
+    if (length < 1e-9)
+        return null;
+    const move = Math.min(maxMove, margin - best);
+    if (move <= 0)
+        return null;
+    return [bestGradient[0] / length * move, bestGradient[1] / length * move, bestGradient[2] / length * move];
 }
 /** Pulls each push in a row toward the mean of its neighbours' when that is the bigger; it never lowers a bone's own push. {@code moves} is by bone index, {@code row} the indices in order */
 function smoothRow(moves, row, smooth) {
@@ -17768,6 +18252,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   ActorSimulation: () => (/* binding */ ActorSimulation),
 /* harmony export */   ClothView: () => (/* binding */ ClothView),
 /* harmony export */   WrapView: () => (/* binding */ WrapView),
+/* harmony export */   bodySpecs: () => (/* binding */ bodySpecs),
 /* harmony export */   captureCloth: () => (/* binding */ captureCloth),
 /* harmony export */   captureFrames: () => (/* binding */ captureFrames),
 /* harmony export */   clothSource: () => (/* binding */ clothSource),
@@ -17777,21 +18262,22 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   wrapsOf: () => (/* binding */ wrapsOf)
 /* harmony export */ });
 /* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
-/* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
-/* harmony import */ var _physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./physics/colliderEdit */ "./ts/physics/colliderEdit.ts");
+/* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
+/* harmony import */ var _physics_meshSdf__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./physics/meshSdf */ "./ts/physics/meshSdf.ts");
+/* harmony import */ var _physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./physics/colliderEdit */ "./ts/physics/colliderEdit.ts");
 /* harmony import */ var _physics_edit__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./physics/edit */ "./ts/physics/edit.ts");
-/* harmony import */ var _physics_preview__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./physics/preview */ "./ts/physics/preview.ts");
-/* harmony import */ var _physics_math__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./physics/math */ "./ts/physics/math.ts");
-/* harmony import */ var _physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./physics/cubeMesh */ "./ts/physics/cubeMesh.ts");
-/* harmony import */ var _physics_display__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./physics/display */ "./ts/physics/display.ts");
+/* harmony import */ var _physics_preview__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./physics/preview */ "./ts/physics/preview.ts");
+/* harmony import */ var _physics_math__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./physics/math */ "./ts/physics/math.ts");
+/* harmony import */ var _physics_cubeMesh__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./physics/cubeMesh */ "./ts/physics/cubeMesh.ts");
+/* harmony import */ var _physics_display__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physics/display */ "./ts/physics/display.ts");
 /* harmony import */ var _physics_motion__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./physics/motion */ "./ts/physics/motion.ts");
-/* harmony import */ var _physics_rig__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physics/rig */ "./ts/physics/rig.ts");
-/* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
-/* harmony import */ var _physics_history__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./physics/history */ "./ts/physics/history.ts");
-/* harmony import */ var _physics_shown__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./physics/shown */ "./ts/physics/shown.ts");
-/* harmony import */ var _physics_wrap__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physics/wrap */ "./ts/physics/wrap.ts");
-/* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
-/* harmony import */ var _physicsComponents__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./physicsComponents */ "./ts/physicsComponents.ts");
+/* harmony import */ var _physics_rig__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./physics/rig */ "./ts/physics/rig.ts");
+/* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
+/* harmony import */ var _physics_history__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./physics/history */ "./ts/physics/history.ts");
+/* harmony import */ var _physics_shown__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physics/shown */ "./ts/physics/shown.ts");
+/* harmony import */ var _physics_wrap__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./physics/wrap */ "./ts/physics/wrap.ts");
+/* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
+/* harmony import */ var _physicsComponents__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./physicsComponents */ "./ts/physicsComponents.ts");
 /**
  * The Physics tab: a mode beside Edit, Paint and Animate. Pick a bone in the panel's own bone list, turn it into a spring (jiggle) or a chain (hair, tail) with
  * sliders, add colliders and test shapes, and press Simulate to watch the real model move with the same physics the game runs, driven by a scripted motion or
@@ -17817,13 +18303,14 @@ __webpack_require__.r(__webpack_exports__);
 
 
 
+
 const G = globalThis;
 const MODE_ID = 'strut_physics';
 /** Blockbench units per block */
 const U = 16;
 /** The faces of a cube in the order the scene's own geometry of it has them */
 const CUBE_FACES = ['east', 'west', 'up', 'down', 'south', 'north'];
-const SHAPE_NAMES = { sphere: 'Sphere', capsule: 'Capsule', box: 'Box' };
+const SHAPE_NAMES = { sphere: 'Sphere', capsule: 'Capsule', box: 'Box', mesh: 'Mesh' };
 /** Everything the panel shows and edits; reactive, shared with the Vue component */
 const ui = {
     selected: '',
@@ -17964,7 +18451,83 @@ function selectedGroupName() {
     const g = (_b = (_a = G.Group) === null || _a === void 0 ? void 0 : _a.first_selected) !== null && _b !== void 0 ? _b : (_c = G.Group) === null || _c === void 0 ? void 0 : _c.selected;
     return (_d = groupName(g)) !== null && _d !== void 0 ? _d : '';
 }
-function autoBones() {
+/** A cube's or mesh's rotation (degrees, z then y then x about its origin) applied to a point in model units */
+function turned(THREE, p, origin, rotation) {
+    const euler = new THREE.Euler(rotation[0] * Math.PI / 180, rotation[1] * Math.PI / 180, rotation[2] * Math.PI / 180, 'ZYX');
+    const v = new THREE.Vector3(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]).applyEuler(euler);
+    return [v.x + origin[0], v.y + origin[1], v.z + origin[2]];
+}
+/**
+ * A bone's own geometry as triangles, nine numbers each, in blocks from the bone's pivot: what the game makes a bone's field from ({@code ModelSdfs.buildBone}), its
+ * cubes (grown by their inflate) as six quads each and its meshes' faces, a quad as two triangles
+ */
+function boneTriangles(g) {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    const THREE = G.THREE;
+    const pivot = ((_a = g.origin) !== null && _a !== void 0 ? _a : [0, 0, 0]);
+    const out = [];
+    const add = (corners) => {
+        for (const tri of corners.length >= 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]]) {
+            for (const c of tri)
+                out.push((corners[c][0] - pivot[0]) / 16, (corners[c][1] - pivot[1]) / 16, (corners[c][2] - pivot[2]) / 16);
+        }
+    };
+    for (const child of (_b = g.children) !== null && _b !== void 0 ? _b : []) {
+        if (child.export === false)
+            continue;
+        if (child instanceof G.Cube) {
+            const grow = Number(child.inflate) || 0;
+            const from = child.from.map(v => v - grow);
+            const to = child.to.map(v => v + grow);
+            const o = ((_c = child.origin) !== null && _c !== void 0 ? _c : [0, 0, 0]);
+            const r = ((_d = child.rotation) !== null && _d !== void 0 ? _d : [0, 0, 0]);
+            // corner i has x from bit 2, y from bit 1, z from bit 0
+            const c = [];
+            for (const x of [from[0], to[0]])
+                for (const y of [from[1], to[1]])
+                    for (const z of [from[2], to[2]])
+                        c.push(turned(THREE, [x, y, z], o, r));
+            for (const face of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]])
+                add(face.map(i => c[i]));
+        }
+        else if (child instanceof G.Mesh) {
+            const o = ((_e = child.origin) !== null && _e !== void 0 ? _e : [0, 0, 0]);
+            const r = ((_f = child.rotation) !== null && _f !== void 0 ? _f : [0, 0, 0]);
+            for (const face of Object.values((_g = child.faces) !== null && _g !== void 0 ? _g : {})) {
+                const keys = typeof face.getSortedVertices === 'function' ? face.getSortedVertices() : (_h = face.vertices) !== null && _h !== void 0 ? _h : [];
+                const corners = keys.map(k => { var _a; return (_a = child.vertices) === null || _a === void 0 ? void 0 : _a[k]; }).filter(Boolean).map((v) => turned(THREE, [v[0] + o[0], v[1] + o[1], v[2] + o[2]], o, r));
+                if (corners.length >= 3)
+                    add(corners.slice(0, 4));
+            }
+        }
+    }
+    return new Float32Array(out);
+}
+/** The fields made so far, by bone and geometry: a field takes a while to make, and the geometry seldom changes */
+const FIELDS = new Map();
+/** A bone's field, made once for its geometry as it is now */
+function boneField(g) {
+    var _a;
+    const triangles = boneTriangles(g);
+    let sum = 0;
+    for (let i = 0; i < triangles.length; i++)
+        sum += triangles[i] * ((i % 7) + 1);
+    const key = `${g.uuid}:${triangles.length}:${sum.toFixed(6)}`;
+    if (!FIELDS.has(key)) {
+        if (FIELDS.size > 2000)
+            FIELDS.clear();
+        FIELDS.set(key, (0,_physics_meshSdf__WEBPACK_IMPORTED_MODULE_3__.buildBoneSdf)(triangles));
+    }
+    return (_a = FIELDS.get(key)) !== null && _a !== void 0 ? _a : null;
+}
+/**
+ * The model's body as the game publishes it to other models ({@code BodyPublisher}): the default options, one mesh shape a bone, whatever the model's own physics
+ * says. What the other characters of a previewed scene press on
+ */
+function bodySpecs() {
+    return (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.generateAutoColliders)(autoBones(true), Object.assign(Object.assign({}, _physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.DEFAULT_AUTO), { fields: true }));
+}
+function autoBones(withFields = false) {
     const THREE = G.THREE;
     return groups().map((g) => {
         var _a, _b, _c, _d, _e, _f;
@@ -17994,7 +18557,7 @@ function autoBones() {
                     meshVertices.push([v[0] + o[0], v[1] + o[1], v[2] + o[2]]);
             }
         }
-        return { name: g.name, parent: groupName(g.parent), origin: ((_f = g.origin) !== null && _f !== void 0 ? _f : [0, 0, 0]), cubes, meshVertices, hidden: g.export === false };
+        return { name: g.name, parent: groupName(g.parent), origin: ((_f = g.origin) !== null && _f !== void 0 ? _f : [0, 0, 0]), cubes, meshVertices, hidden: g.export === false, field: withFields ? boneField(g) : null };
     });
 }
 /** The mesh elements of the project, with the bone each is in */
@@ -18015,7 +18578,7 @@ function cubeElements() {
     const out = [];
     for (const g of groups()) {
         for (const child of (_a = g.children) !== null && _a !== void 0 ? _a : []) {
-            if (child instanceof G.Cube && child.export !== false && (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__.cubeGrid)(child.from, child.to))
+            if (child instanceof G.Cube && child.export !== false && (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_5__.cubeGrid)(child.from, child.to))
                 out.push({ element: child, bone: g.name });
         }
     }
@@ -18027,15 +18590,15 @@ function cubeLocal(element) {
     const o = ((_a = element.origin) !== null && _a !== void 0 ? _a : [0, 0, 0]);
     const from = element.from.map((v, a) => v - o[a]);
     const to = element.to.map((v, a) => v - o[a]);
-    return (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__.cubeGrid)(from, to).local;
+    return (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_5__.cubeGrid)(from, to).local;
 }
 /** Each mesh as cloth and flesh see it: vertices in blocks in the game's mesh space (the vertex and the mesh's origin, over 16), faces as indices */
 function meshInputs() {
     const cubes = cubeElements().map(({ element, bone }) => {
         var _a, _b;
         const o = ((_a = element.origin) !== null && _a !== void 0 ? _a : [0, 0, 0]);
-        const grid = (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__.cubeGrid)(element.from.map((v, a) => v - o[a]), element.to.map((v, a) => v - o[a]));
-        return { key: String(element.uuid), bone, rest: (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__.cubeRest)(grid.local, o, ((_b = element.rotation) !== null && _b !== void 0 ? _b : [0, 0, 0]), U), faces: grid.faces, cube: true };
+        const grid = (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_5__.cubeGrid)(element.from.map((v, a) => v - o[a]), element.to.map((v, a) => v - o[a]));
+        return { key: String(element.uuid), bone, rest: (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_5__.cubeRest)(grid.local, o, ((_b = element.rotation) !== null && _b !== void 0 ? _b : [0, 0, 0]), U), faces: grid.faces, cube: true };
     });
     return [...meshElements().map(({ element, bone }) => {
             var _a, _b, _c;
@@ -18128,7 +18691,7 @@ class ClothView {
         var _a, _b, _c, _d, _e;
         const THREE = G.THREE;
         const original = element === null || element === void 0 ? void 0 : element.mesh;
-        const place = (0,_physics_display__WEBPACK_IMPORTED_MODULE_4__.groupsByPlace)(input.rest);
+        const place = (0,_physics_display__WEBPACK_IMPORTED_MODULE_6__.groupsByPlace)(input.rest);
         let geometry = null;
         let material = null;
         let slots = null;
@@ -18145,10 +18708,10 @@ class ClothView {
         }
         else if (element instanceof G.Cube && ((_d = (_c = original === null || original === void 0 ? void 0 : original.geometry) === null || _c === void 0 ? void 0 : _c.attributes) === null || _d === void 0 ? void 0 : _d.position) && original.geometry.attributes.uv) {
             const o = ((_e = element.origin) !== null && _e !== void 0 ? _e : [0, 0, 0]);
-            const grid = (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_3__.cubeGrid)(element.from.map((v, a) => v - o[a]), element.to.map((v, a) => v - o[a]));
+            const grid = (0,_physics_cubeMesh__WEBPACK_IMPORTED_MODULE_5__.cubeGrid)(element.from.map((v, a) => v - o[a]), element.to.map((v, a) => v - o[a]));
             if (grid) {
                 const textured = CUBE_FACES.filter(f => { var _a, _b; return ((_b = (_a = element.faces) === null || _a === void 0 ? void 0 : _a[f]) === null || _b === void 0 ? void 0 : _b.texture) !== null; });
-                const display = (0,_physics_display__WEBPACK_IMPORTED_MODULE_4__.cubeDisplay)(grid, original.geometry.attributes.position.array, original.geometry.attributes.uv.array, face => textured.includes(CUBE_FACES[face]));
+                const display = (0,_physics_display__WEBPACK_IMPORTED_MODULE_6__.cubeDisplay)(grid, original.geometry.attributes.position.array, original.geometry.attributes.uv.array, face => textured.includes(CUBE_FACES[face]));
                 const many = Array.isArray(original.material);
                 geometry = new THREE.BufferGeometry();
                 geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(grid.local.length * 3), 3));
@@ -18194,7 +18757,7 @@ class ClothView {
             if (!verts || !input)
                 continue;
             // a hidden element is still simulated (it presses on and is pressed by the rest) but is not drawn
-            if (!(0,_physics_shown__WEBPACK_IMPORTED_MODULE_5__.shownInEditor)(elements.get(key))) {
+            if (!(0,_physics_shown__WEBPACK_IMPORTED_MODULE_7__.shownInEditor)(elements.get(key))) {
                 this.drop(key, (_b = elements.get(key)) === null || _b === void 0 ? void 0 : _b.mesh);
                 continue;
             }
@@ -18232,7 +18795,7 @@ class ClothView {
             }
             position.needsUpdate = true;
             const normal = geometry.getAttribute('normal');
-            normal.array.set((0,_physics_display__WEBPACK_IMPORTED_MODULE_4__.smoothNormals)(array, (_g = (_f = geometry.index) === null || _f === void 0 ? void 0 : _f.array) !== null && _g !== void 0 ? _g : [], display.groupOf));
+            normal.array.set((0,_physics_display__WEBPACK_IMPORTED_MODULE_6__.smoothNormals)(array, (_g = (_f = geometry.index) === null || _f === void 0 ? void 0 : _f.array) !== null && _g !== void 0 ? _g : [], display.groupOf));
             normal.needsUpdate = true;
             geometry.computeBoundingSphere();
         }
@@ -18286,7 +18849,7 @@ function wrapsOf(doc) {
     if (doc && typeof doc.wrap === 'object' && doc.wrap !== null && !Array.isArray(doc.wrap)) {
         for (const [name, value] of Object.entries(doc.wrap)) {
             if (typeof value === 'object' && value !== null && !Array.isArray(value))
-                out.set(name, (0,_physics_wrap__WEBPACK_IMPORTED_MODULE_6__.readWrap)(value));
+                out.set(name, (0,_physics_wrap__WEBPACK_IMPORTED_MODULE_8__.readWrap)(value));
         }
     }
     return out;
@@ -18300,7 +18863,7 @@ class WrapView {
         this.group = group;
         /** What was written to each armature bone last frame, and what it was before */
         this.written = new Map();
-        this.solver = new _physics_wrap__WEBPACK_IMPORTED_MODULE_6__.WrapSolver(wraps);
+        this.solver = new _physics_wrap__WEBPACK_IMPORTED_MODULE_8__.WrapSolver(wraps);
     }
     get active() {
         return this.solver.size > 0;
@@ -18400,7 +18963,8 @@ class ActorSimulation {
         this.written = new Map();
         this.wrap = new WrapView(group, wrapsOf((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text)));
         this.source = withScope(group, () => clothSource());
-        this.rig = withScope(group, () => new _physics_rig__WEBPACK_IMPORTED_MODULE_7__.PhysicsRig(groups().map(g => ({ name: g.name, parent: groupName(g.parent) })), (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text), options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__.generateAutoColliders)(autoBones(), options), [...this.source.inputs.values()]));
+        this.rig = withScope(group, () => new _physics_rig__WEBPACK_IMPORTED_MODULE_9__.PhysicsRig(groups().map(g => ({ name: g.name, parent: groupName(g.parent) })), (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.readDoc)(text), options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.generateAutoColliders)(autoBones(), options), [...this.source.inputs.values()]));
+        this.rig.bodySpecs = withScope(group, () => bodySpecs());
     }
     /** Things the config asked for that the model cannot do */
     get problems() {
@@ -18435,7 +18999,7 @@ class ActorSimulation {
             this.rig.props = [...shapes];
             this.rig.others = [...others];
             this.rig.clothAnimated = captureCloth(this.rig, this.source);
-            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qaxisY)(0), seconds);
+            const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qaxisY)(0), seconds);
             for (const g of groups()) {
                 const r = results.get(g.name);
                 if (!r || !g.mesh)
@@ -18493,7 +19057,7 @@ class Session {
         this.raf = 0;
         this.started = 0;
         this.modelSnapshot = null;
-        this.history = new _physics_history__WEBPACK_IMPORTED_MODULE_10__.History();
+        this.history = new _physics_history__WEBPACK_IMPORTED_MODULE_11__.History();
         this.correcting = false;
         this.refreshQueued = false;
         // ---- the JSON window ----
@@ -18514,8 +19078,8 @@ class Session {
     }
     rebuild() {
         const bones = groups().map(g => ({ name: g.name, parent: groupName(g.parent) }));
-        this.rig = new _physics_rig__WEBPACK_IMPORTED_MODULE_7__.PhysicsRig(bones, this.doc, options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__.generateAutoColliders)(autoBones(), options), meshInputs());
-        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_11__.checkPhysics)((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.writeDoc)(this.doc), [...bones.map(b => b.name), ...armatureBones().map(b => b.name)]);
+        this.rig = new _physics_rig__WEBPACK_IMPORTED_MODULE_9__.PhysicsRig(bones, this.doc, options => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.generateAutoColliders)(autoBones(), options), meshInputs());
+        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_12__.checkPhysics)((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.writeDoc)(this.doc), [...bones.map(b => b.name), ...armatureBones().map(b => b.name)]);
         ui.problems = [...check.warnings, ...this.rig.problems];
         ui.summary = (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.summarise)(this.doc);
         this.syncJson();
@@ -18529,11 +19093,11 @@ class Session {
      * "bumps into its own body" or editing a shape changes what is on offer without changing the selection
      */
     refreshTags() {
-        ui.autoMode = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.autoModeOf)(this.doc, ui.selected) : 'auto';
+        ui.autoMode = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.autoModeOf)(this.doc, ui.selected) : 'auto';
         ui.candidates = ui.selected && this.rig ? this.rig.candidateBones(ui.selected) : [];
-        ui.filter = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.boneFilterOf)(this.doc, ui.selected) : { only: [], ignore: [] };
+        ui.filter = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.boneFilterOf)(this.doc, ui.selected) : { only: [], ignore: [] };
         ui.onlyTicked = ui.filter.only.length > 0;
-        ui.limits = ui.selected && ui.kind === 'spring' ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.springLimits)(this.doc, ui.selected) : { x: null, y: null, z: null };
+        ui.limits = ui.selected && ui.kind === 'spring' ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.springLimits)(this.doc, ui.selected) : { x: null, y: null, z: null };
     }
     syncHistory() {
         ui.canUndo = this.history.canUndo;
@@ -18745,7 +19309,7 @@ class Session {
         const nodes = [];
         const visit = (g, depth, parent) => {
             const kids = childGroups(g);
-            nodes.push({ name: g.name, depth, hasKids: kids.length > 0, kind: (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(this.doc, g.name), parent, auto: (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.autoModeOf)(this.doc, g.name) });
+            nodes.push({ name: g.name, depth, hasKids: kids.length > 0, kind: (0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(this.doc, g.name), parent, auto: (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.autoModeOf)(this.doc, g.name) });
             for (const k of kids)
                 visit(k, depth + 1, g.name);
         };
@@ -18933,13 +19497,13 @@ class Session {
         this.refreshSelection();
     }
     setAuto(value) {
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setAutoEnabled)(this.doc, value), 'auto');
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setAutoEnabled)(this.doc, value), 'auto');
     }
     // ---- the selected bone's collision shapes ----
     /** Lists the selected bone's own shapes and keeps the one being edited if it is still there */
     refreshShapes() {
         var _a, _b;
-        const own = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.collidersOn)(this.doc, ui.selected) : [];
+        const own = ui.selected ? (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.collidersOn)(this.doc, ui.selected) : [];
         const counts = {};
         ui.shapes = own.map(c => {
             var _a;
@@ -18959,7 +19523,7 @@ class Session {
     addShape(shape) {
         if (!ui.selected)
             return;
-        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.addColliderForm)(this.doc, ui.selected, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.fitForm)(shape, autoBones().find(b => b.name === ui.selected)));
+        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.addColliderForm)(this.doc, ui.selected, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.fitForm)(shape, autoBones().find(b => b.name === ui.selected)));
         ui.shapeIndex = added.index;
         this.commit(added.doc, `shape:${performance.now()}`);
         this.refreshSelection();
@@ -18974,27 +19538,27 @@ class Session {
         else
             form[key][axis] = value;
         ui.form = form;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.updateColliderAt)(this.doc, ui.shapeIndex, form), `collider:${ui.shapeIndex}:${key}${axis}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.updateColliderAt)(this.doc, ui.shapeIndex, form), `collider:${ui.shapeIndex}:${key}${axis}`);
         this.refreshShapes();
     }
     setShapeKind(shape) {
         if (!ui.form || ui.form.shape === shape)
             return;
-        const fitted = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.fitForm)(shape, autoBones().find(b => b.name === ui.selected));
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.updateColliderAt)(this.doc, ui.shapeIndex, Object.assign(Object.assign({}, fitted), { center: ui.form.center })), `collider:${ui.shapeIndex}:kind`);
+        const fitted = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.fitForm)(shape, autoBones().find(b => b.name === ui.selected));
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.updateColliderAt)(this.doc, ui.shapeIndex, Object.assign(Object.assign({}, fitted), { center: ui.form.center })), `collider:${ui.shapeIndex}:kind`);
         this.refreshShapes();
     }
     fitShape() {
         if (!ui.form)
             return;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.updateColliderAt)(this.doc, ui.shapeIndex, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.fitForm)(ui.form.shape, autoBones().find(b => b.name === ui.selected))), `collider:${performance.now()}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.updateColliderAt)(this.doc, ui.shapeIndex, (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.fitForm)(ui.form.shape, autoBones().find(b => b.name === ui.selected))), `collider:${performance.now()}`);
         this.refreshShapes();
     }
     duplicateShape() {
         if (!ui.form || !ui.selected)
             return;
         const moved = Object.assign(Object.assign({}, ui.form), { center: [ui.form.center[0] + 1, ui.form.center[1], ui.form.center[2]] });
-        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.addColliderForm)(this.doc, ui.selected, moved);
+        const added = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.addColliderForm)(this.doc, ui.selected, moved);
         ui.shapeIndex = added.index;
         this.commit(added.doc, `shape:${performance.now()}`);
         this.refreshShapes();
@@ -19002,7 +19566,7 @@ class Session {
     deleteShape() {
         if (ui.shapeIndex < 0)
             return;
-        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.removeColliderAt)(this.doc, ui.shapeIndex), `shape:${performance.now()}`);
+        this.commit((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.removeColliderAt)(this.doc, ui.shapeIndex), `shape:${performance.now()}`);
         ui.shapeIndex = -1;
         this.refreshShapes();
     }
@@ -19012,7 +19576,7 @@ class Session {
             return;
         let doc = this.doc;
         for (const name of names)
-            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setAutoMode)(doc, name, mode);
+            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setAutoMode)(doc, name, mode);
         this.commit(doc, `mode:${names.join(',')}:${performance.now()}`);
         ui.autoMode = mode;
     }
@@ -19025,7 +19589,7 @@ class Session {
     setFilter(filter) {
         let doc = this.doc;
         for (const name of this.targets())
-            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setBoneFilter)(doc, name, filter);
+            doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setBoneFilter)(doc, name, filter);
         this.commit(doc, `filter:${performance.now()}`);
     }
     /** The bones it bumps into, as the shortest list that says it: nothing written when it is all of them, an allow list when it is a few, a deny list otherwise */
@@ -19069,10 +19633,10 @@ class Session {
         if (kind !== 'collide')
             return 'cannot be picked here.';
         const parents = new Map(groups().map(g => [g.name, groupName(g.parent)]));
-        if (this.targets().some(t => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_8__.isRelated)(bone, t, parents))) {
+        if (this.targets().some(t => (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.isRelated)(bone, t, parents))) {
             return 'is above or below this part in the bone tree, so the shape made from it is left out: a part does not bump into what it is built on. Give it a shape of your own in Shapes to use it.';
         }
-        if ((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.autoModeOf)(this.doc, bone) === 'off')
+        if ((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.autoModeOf)(this.doc, bone) === 'off')
             return 'has its shape switched off in Shapes.';
         return 'has no shape for this part to react to (turn on Make shapes from the model in Shapes, or give it a shape of your own).';
     }
@@ -19157,7 +19721,7 @@ class Session {
         this.checkJson(ui.json);
     }
     checkJson(text) {
-        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_11__.checkPhysics)(text, [...groups().map(g => g.name), ...armatureBones().map(b => b.name)]);
+        const check = (0,_physics_config__WEBPACK_IMPORTED_MODULE_12__.checkPhysics)(text, [...groups().map(g => g.name), ...armatureBones().map(b => b.name)]);
         ui.jsonOk = check.document !== null && check.warnings.length === 0;
         ui.jsonProblems = check.document === null ? [] : [...check.warnings];
         ui.jsonStatus = check.document === null ? 'Not valid JSON yet' : check.warnings.length === 0
@@ -19201,7 +19765,7 @@ class Session {
         this.syncJson(true);
     }
     fillJson() {
-        ui.json = (0,_physics_config__WEBPACK_IMPORTED_MODULE_11__.starterPhysics)(groups().map(g => g.name));
+        ui.json = (0,_physics_config__WEBPACK_IMPORTED_MODULE_12__.starterPhysics)(groups().map(g => g.name));
         this.applyJson();
         this.syncJson(true);
     }
@@ -19211,7 +19775,7 @@ class Session {
         let doc = this.doc;
         for (const name of this.targets()) {
             if ((0,_physics_edit__WEBPACK_IMPORTED_MODULE_0__.kindOf)(doc, name) === 'spring')
-                doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.setSpringLimits)(doc, name, change((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_12__.springLimits)(doc, name)));
+                doc = (0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.setSpringLimits)(doc, name, change((0,_physics_colliderEdit__WEBPACK_IMPORTED_MODULE_13__.springLimits)(doc, name)));
         }
         this.commit(doc, key);
         this.refreshSelection();
@@ -19328,8 +19892,8 @@ class Session {
     propShape(p, t) {
         const off = this.offsetOf(p, t);
         const c = [p.x + off[0], p.y + off[1], p.z + off[2]];
-        const turn = (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qfromEulerDegrees)([p.rx, p.ry, p.rz]);
-        const axes = [(0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qrotate)(turn, [1, 0, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qrotate)(turn, [0, 1, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qrotate)(turn, [0, 0, 1])];
+        const turn = (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qfromEulerDegrees)([p.rx, p.ry, p.rz]);
+        const axes = [(0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qrotate)(turn, [1, 0, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qrotate)(turn, [0, 1, 0]), (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qrotate)(turn, [0, 0, 1])];
         switch (p.kind) {
             case 'sphere':
                 return { shape: 'sphere', p: c, q: [0, 0, 0], radius: p.size / 2, half: [0, 0, 0], axes };
@@ -19574,7 +20138,7 @@ class Session {
         if (ui.showLimits && ui.selected) {
             const f = frames.get(ui.selected);
             if (ui.kind === 'spring' && f) {
-                const r = (0,_physics_preview__WEBPACK_IMPORTED_MODULE_13__.resolveSpring)((_d = (_c = this.doc.bones) === null || _c === void 0 ? void 0 : _c[ui.selected]) !== null && _d !== void 0 ? _d : {});
+                const r = (0,_physics_preview__WEBPACK_IMPORTED_MODULE_14__.resolveSpring)((_d = (_c = this.doc.bones) === null || _c === void 0 ? void 0 : _c[ui.selected]) !== null && _d !== void 0 ? _d : {});
                 const lever = [r.params.tip[0] * r.params.length, r.params.tip[1] * r.params.length, r.params.tip[2] * r.params.length];
                 const colours = [0xff5050, 0x50e050, 0x5080ff];
                 ['x', 'y', 'z'].forEach((axis, i) => {
@@ -19756,7 +20320,7 @@ class Session {
             this.rig.props = ui.props.map(p => this.propShape(p, t));
             this.keepGizmo();
             const frames = this.captureFrames();
-            const root = (0,_physics_math__WEBPACK_IMPORTED_MODULE_9__.qaxisY)(m.yaw);
+            const root = (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qaxisY)(m.yaw);
             if (ui.camMode !== 'off') {
                 const bone = ui.camMode === 'bone' && ui.selected ? frames.get(ui.selected) : undefined;
                 const at = bone ? [bone.origin[0] * U, bone.origin[1] * U, bone.origin[2] * U] : model ? [model.position.x, model.position.y, model.position.z] : null;
@@ -19808,16 +20372,16 @@ function loadPhysicsTab() {
     var _a, _b, _c;
     if (!G.Mode || !G.Panel)
         return;
-    css = G.Blockbench.addCSS(_physicsPanels__WEBPACK_IMPORTED_MODULE_14__.CSS);
+    css = G.Blockbench.addCSS(_physicsPanels__WEBPACK_IMPORTED_MODULE_15__.CSS);
     // each window is a panel of its own, all showing the same state
-    panels = _physicsComponents__WEBPACK_IMPORTED_MODULE_15__.WINDOWS.map(w => new G.Panel(w.panel, {
+    panels = _physicsComponents__WEBPACK_IMPORTED_MODULE_16__.WINDOWS.map(w => new G.Panel(w.panel, {
         name: w.name,
         icon: w.icon,
         growable: true,
         resizable: true,
         condition: { modes: [MODE_ID] },
         default_position: Object.assign({ float_position: [0, 0], float_size: [340, w.position.height] }, w.position),
-        component: (0,_physicsComponents__WEBPACK_IMPORTED_MODULE_15__.windowComponent)(w.id, ui, session),
+        component: (0,_physicsComponents__WEBPACK_IMPORTED_MODULE_16__.windowComponent)(w.id, ui, session),
     }));
     mode = new G.Mode(MODE_ID, {
         name: 'Physics',

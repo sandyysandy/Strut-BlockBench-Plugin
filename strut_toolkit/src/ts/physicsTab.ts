@@ -8,7 +8,8 @@
  * Everything here that touches Blockbench or three.js needs a live Blockbench to check; the physics it drives is tested
  */
 import { PROPERTY_PHYSICS } from './constants';
-import { AutoBone, AutoMode, ColliderSpec, generateAutoColliders, isRelated } from './physics/autoColliders';
+import { AutoBone, AutoMode, ColliderSpec, DEFAULT_AUTO, generateAutoColliders, isRelated } from './physics/autoColliders';
+import { buildBoneSdf, MeshSdf } from './physics/meshSdf';
 import {
     addColliderForm, autoModeOf, BoneFilter, boneFilterOf, ColliderForm, collidersOn, setBoneFilter, fitForm, Limits, removeColliderAt, setAutoEnabled, setAutoMode, setSpringLimits, Shape, springLimits,
     updateColliderAt,
@@ -69,7 +70,7 @@ interface PropDef {
 
 interface TreeNode { name: string; depth: number; hasKids: boolean; kind: PartKind; parent: string | null; auto: AutoMode }
 
-const SHAPE_NAMES: Record<Shape, string> = { sphere: 'Sphere', capsule: 'Capsule', box: 'Box' };
+const SHAPE_NAMES: Record<Shape, string> = { sphere: 'Sphere', capsule: 'Capsule', box: 'Box', mesh: 'Mesh' };
 
 /** Everything the panel shows and edits; reactive, shared with the Vue component */
 const ui = {
@@ -224,7 +225,90 @@ function selectedGroupName(): string {
     return groupName(g) ?? '';
 }
 
-function autoBones(): AutoBone[] {
+/** A cube's or mesh's rotation (degrees, z then y then x about its origin) applied to a point in model units */
+function turned(THREE: any, p: V3, origin: V3, rotation: V3): V3 {
+    const euler = new THREE.Euler(rotation[0] * Math.PI / 180, rotation[1] * Math.PI / 180, rotation[2] * Math.PI / 180, 'ZYX');
+    const v = new THREE.Vector3(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]).applyEuler(euler);
+
+    return [v.x + origin[0], v.y + origin[1], v.z + origin[2]];
+}
+
+/**
+ * A bone's own geometry as triangles, nine numbers each, in blocks from the bone's pivot: what the game makes a bone's field from ({@code ModelSdfs.buildBone}), its
+ * cubes (grown by their inflate) as six quads each and its meshes' faces, a quad as two triangles
+ */
+function boneTriangles(g: any): Float32Array {
+    const THREE = G.THREE;
+    const pivot = (g.origin ?? [0, 0, 0]) as V3;
+    const out: number[] = [];
+    const add = (corners: V3[]): void => {
+        for (const tri of corners.length >= 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]]) {
+            for (const c of tri) out.push((corners[c][0] - pivot[0]) / 16, (corners[c][1] - pivot[1]) / 16, (corners[c][2] - pivot[2]) / 16);
+        }
+    };
+
+    for (const child of g.children ?? []) {
+        if (child.export === false) continue;
+
+        if (child instanceof G.Cube) {
+            const grow = Number(child.inflate) || 0;
+            const from = (child.from as V3).map(v => v - grow) as V3;
+            const to = (child.to as V3).map(v => v + grow) as V3;
+            const o = (child.origin ?? [0, 0, 0]) as V3;
+            const r = (child.rotation ?? [0, 0, 0]) as V3;
+            // corner i has x from bit 2, y from bit 1, z from bit 0
+            const c: V3[] = [];
+
+            for (const x of [from[0], to[0]]) for (const y of [from[1], to[1]]) for (const z of [from[2], to[2]]) c.push(turned(THREE, [x, y, z], o, r));
+
+            for (const face of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]) add(face.map(i => c[i]));
+        }
+        else if (child instanceof G.Mesh) {
+            const o = (child.origin ?? [0, 0, 0]) as V3;
+            const r = (child.rotation ?? [0, 0, 0]) as V3;
+
+            for (const face of Object.values(child.faces ?? {}) as any[]) {
+                const keys: string[] = typeof face.getSortedVertices === 'function' ? face.getSortedVertices() : face.vertices ?? [];
+                const corners = keys.map(k => child.vertices?.[k]).filter(Boolean).map((v: V3) => turned(THREE, [v[0] + o[0], v[1] + o[1], v[2] + o[2]], o, r));
+
+                if (corners.length >= 3) add(corners.slice(0, 4));
+            }
+        }
+    }
+
+    return new Float32Array(out);
+}
+
+/** The fields made so far, by bone and geometry: a field takes a while to make, and the geometry seldom changes */
+const FIELDS = new Map<string, MeshSdf | null>();
+
+/** A bone's field, made once for its geometry as it is now */
+function boneField(g: any): MeshSdf | null {
+    const triangles = boneTriangles(g);
+    let sum = 0;
+
+    for (let i = 0; i < triangles.length; i++) sum += triangles[i] * ((i % 7) + 1);
+
+    const key = `${g.uuid}:${triangles.length}:${sum.toFixed(6)}`;
+
+    if (!FIELDS.has(key)) {
+        if (FIELDS.size > 2000) FIELDS.clear();
+
+        FIELDS.set(key, buildBoneSdf(triangles));
+    }
+
+    return FIELDS.get(key) ?? null;
+}
+
+/**
+ * The model's body as the game publishes it to other models ({@code BodyPublisher}): the default options, one mesh shape a bone, whatever the model's own physics
+ * says. What the other characters of a previewed scene press on
+ */
+export function bodySpecs(): ColliderSpec[] {
+    return generateAutoColliders(autoBones(true), { ...DEFAULT_AUTO, fields: true });
+}
+
+function autoBones(withFields = false): AutoBone[] {
     const THREE = G.THREE;
 
     return groups().map((g): AutoBone => {
@@ -257,7 +341,7 @@ function autoBones(): AutoBone[] {
             }
         }
 
-        return { name: g.name, parent: groupName(g.parent), origin: (g.origin ?? [0, 0, 0]) as V3, cubes, meshVertices, hidden: g.export === false };
+        return { name: g.name, parent: groupName(g.parent), origin: (g.origin ?? [0, 0, 0]) as V3, cubes, meshVertices, hidden: g.export === false, field: withFields ? boneField(g) : null };
     });
 }
 
@@ -753,6 +837,7 @@ export class ActorSimulation {
             options => generateAutoColliders(autoBones(), options),
             [...this.source.inputs.values()],
         ));
+        this.rig.bodySpecs = withScope(group, () => bodySpecs());
     }
 
     /** Things the config asked for that the model cannot do */

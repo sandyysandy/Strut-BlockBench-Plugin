@@ -4,6 +4,7 @@
  * relative to the bone's pivot in model units, in the bone's own unrotated frame. No Blockbench globals
  */
 import { V3 } from './math';
+import type { MeshSdf } from './meshSdf';
 
 export interface AutoBone {
     readonly name: string;
@@ -15,11 +16,15 @@ export interface AutoBone {
     /** The corners of any mesh vertices; a bone with a mesh is always simplified */
     readonly meshVertices: readonly V3[];
     readonly hidden: boolean;
+    /** The signed distance field of the bone's own geometry (see {@code meshSdf}), when the caller made one: with {@code fields} on, the bone's one shape */
+    readonly field?: MeshSdf | null;
 }
 
 export interface ColliderSpec {
     readonly bone: string;
-    readonly shape: 'sphere' | 'capsule' | 'box';
+    readonly shape: 'sphere' | 'capsule' | 'box' | 'mesh';
+    /** A mesh's field: the bone's own geometry */
+    readonly field?: MeshSdf;
     /** Sphere: centre. Capsule: one end. Box: centre */
     readonly a: V3;
     /** Capsule: the other end. Box: the full size */
@@ -44,6 +49,8 @@ export interface AutoOptions {
     readonly skip?: readonly string[];
     /** Bones whose shapes are made even when they are not among the biggest {@code maxShapes}: what a flesh is pressed by */
     readonly keep?: readonly string[];
+    /** One mesh shape a bone, from its field, wherever the bone has one (the game's mesh colliders): what a body is made of */
+    readonly fields?: boolean;
 }
 
 export const DEFAULT_AUTO: AutoOptions = { maxCubes: 3, exclude: [], layer: 'body', maxShapes: 32 };
@@ -89,6 +96,17 @@ export function generateAutoColliders(bones: readonly AutoBone[], options: AutoO
 
         if (mode === 'off' || (mode === 'auto' && (bone.hidden || patterns.some(p => matches(p, bone.name))))) continue;
         if (bone.cubes.length === 0 && bone.meshVertices.length === 0) continue;
+
+        const field = options.fields && mode === 'auto' ? bone.field : null;
+
+        if (field) {
+            found.push({
+                collider: { bone: bone.name, shape: 'mesh', field, a: [0, 0, 0], b: [0, 0, 0], radius: 0, layer: options.layer },
+                volume: (field.nx - 1) * (field.ny - 1) * (field.nz - 1) * field.cell * field.cell * field.cell,
+            });
+
+            continue;
+        }
 
         const exact = mode === 'exact' || (mode === 'auto' && bone.cubes.length <= options.maxCubes);
 
@@ -149,8 +167,10 @@ export function generateAutoColliders(bones: readonly AutoBone[], options: AutoO
     found.sort((x, y) => y.volume - x.volume);
 
     const kept = options.keep ?? [];
-    const biggest = found.slice(0, options.maxShapes);
-    const rest = found.slice(options.maxShapes).filter(f => kept.includes(f.collider.bone));
+    // a field is one shape a bone, however detailed the bone: there is room for every bone of a model
+    const limit = options.fields ? Math.max(options.maxShapes, 256) : options.maxShapes;
+    const biggest = found.slice(0, limit);
+    const rest = found.slice(limit).filter(f => kept.includes(f.collider.bone));
 
     return [...biggest, ...rest].map(f => f.collider);
 }

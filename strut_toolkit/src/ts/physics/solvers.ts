@@ -4,6 +4,8 @@
  * {@code physics/src/test/resources/golden/solvers.json} and requires the same results
  */
 
+import type { MeshSdf } from './meshSdf';
+
 export type V3 = [number, number, number];
 
 /** The fixed step both solvers run at, in seconds */
@@ -82,14 +84,18 @@ export function springStep(state: SpringState, params: SpringParams, h: number, 
 // Colliders
 // ---------------------------------------------------------------
 
-/** A shape placed in solver space. {@code axes[column][row]} is a box's orientation: its columns are its axes */
+/**
+ * A shape placed in solver space. {@code axes[column][row]} is a box's (or a mesh's bone's) orientation: its columns are its axes. A mesh is a bone's own geometry as a
+ * signed distance field: {@code q} is the bone's pivot, {@code p} and {@code radius} the bounding sphere of its grid
+ */
 export interface Placed {
-    shape: 'sphere' | 'capsule' | 'box';
+    shape: 'sphere' | 'capsule' | 'box' | 'mesh';
     p: V3;
     q: V3;
     radius: number;
     half: V3;
     axes: number[][];
+    sdf?: MeshSdf;
 }
 
 function pushFromPoint(x: V3, cx: number, cy: number, cz: number, reach: number): boolean {
@@ -169,9 +175,141 @@ function pushFromBox(s: Placed, x: V3, r: number): boolean {
     return true;
 }
 
+/**
+ * Out of the model's own surface (the game's {@code pushFromMesh}): the field says how deep the ball is and which way is out; a ball deeper in than the field reaches
+ * is moved and asked again, a few times
+ */
+function pushFromMesh(s: Placed, x: V3, r: number): boolean {
+    const sdf = s.sdf;
+
+    if (!sdf) return false;
+
+    const bx = x[0] - s.p[0];
+    const by = x[1] - s.p[1];
+    const bz = x[2] - s.p[2];
+    const within = s.radius + r;
+
+    if (bx * bx + by * by + bz * bz > within * within) return false;
+
+    const m = s.axes;
+    const n = [0, 0, 0];
+    let moved = false;
+
+    for (let pass = 0; pass < 6; pass++) {
+        const dx = x[0] - s.q[0];
+        const dy = x[1] - s.q[1];
+        const dz = x[2] - s.q[2];
+        const distance = sdf.distanceAndNormal(dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2], n);
+
+        if (distance >= r || distance >= sdf.band - 1e-6) return moved;
+
+        const push = r - distance;
+
+        for (let a = 0; a < 3; a++) x[a] += (m[0][a] * n[0] + m[1][a] * n[1] + m[2][a] * n[2]) * push;
+
+        moved = true;
+    }
+
+    return moved;
+}
+
+function fromPoint(x: V3, cx: number, cy: number, cz: number, gradient: V3): number {
+    const dx = x[0] - cx;
+    const dy = x[1] - cy;
+    const dz = x[2] - cz;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+    if (d < 1e-9) {
+        gradient[0] = 0;
+        gradient[1] = 1;
+        gradient[2] = 0;
+
+        return 0;
+    }
+
+    gradient[0] = dx / d;
+    gradient[1] = dy / d;
+    gradient[2] = dz / d;
+
+    return d;
+}
+
+/**
+ * How far {@code x} is outside the shape (negative inside), and in {@code gradient} the unit way out: the game's {@code Collider.signedDistance}. A mesh's field reads
+ * its band (and leaves the gradient alone) where the point is outside its grid
+ */
+export function signedDistance(s: Placed, x: V3, gradient: V3): number {
+    switch (s.shape) {
+        case 'sphere':
+            return fromPoint(x, s.p[0], s.p[1], s.p[2], gradient) - s.radius;
+        case 'capsule': {
+            const ab: V3 = [s.q[0] - s.p[0], s.q[1] - s.p[1], s.q[2] - s.p[2]];
+            const len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            let t = len2 < 1e-12 ? 0 : ((x[0] - s.p[0]) * ab[0] + (x[1] - s.p[1]) * ab[1] + (x[2] - s.p[2]) * ab[2]) / len2;
+
+            t = Math.max(0, Math.min(1, t));
+
+            return fromPoint(x, s.p[0] + ab[0] * t, s.p[1] + ab[1] * t, s.p[2] + ab[2] * t, gradient) - s.radius;
+        }
+        case 'box': {
+            const m = s.axes;
+            const dx = x[0] - s.p[0];
+            const dy = x[1] - s.p[1];
+            const dz = x[2] - s.p[2];
+            const l = [dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2]];
+            const q = [Math.abs(l[0]) - s.half[0], Math.abs(l[1]) - s.half[1], Math.abs(l[2]) - s.half[2]];
+            const g = [0, 0, 0];
+            let distance: number;
+
+            if (q[0] > 0 || q[1] > 0 || q[2] > 0) {
+                for (let a = 0; a < 3; a++) g[a] = Math.max(q[a], 0) * Math.sign(l[a]);
+
+                distance = Math.hypot(g[0], g[1], g[2]);
+
+                for (let a = 0; a < 3; a++) g[a] /= distance;
+            }
+            else {
+                // inside: out through the nearest face
+                distance = Math.max(q[0], q[1], q[2]);
+                g[0] = distance === q[0] ? Math.sign(l[0]) : 0;
+                g[1] = distance !== q[0] && distance === q[1] ? Math.sign(l[1]) : 0;
+                g[2] = distance !== q[0] && distance !== q[1] ? Math.sign(l[2]) : 0;
+
+                if (g[0] === 0 && g[1] === 0 && g[2] === 0) g[1] = 1;
+            }
+
+            for (let a = 0; a < 3; a++) gradient[a] = m[0][a] * g[0] + m[1][a] * g[1] + m[2][a] * g[2];
+
+            return distance;
+        }
+        case 'mesh': {
+            const sdf = s.sdf;
+
+            if (!sdf) return Number.MAX_VALUE;
+
+            const m = s.axes;
+            const dx = x[0] - s.q[0];
+            const dy = x[1] - s.q[1];
+            const dz = x[2] - s.q[2];
+            const n = [0, 0, 0];
+            const distance = sdf.distanceAndNormal(dx * m[0][0] + dy * m[0][1] + dz * m[0][2], dx * m[1][0] + dy * m[1][1] + dz * m[1][2], dx * m[2][0] + dy * m[2][1] + dz * m[2][2], n);
+
+            if (distance < sdf.band) {
+                for (let a = 0; a < 3; a++) gradient[a] = m[0][a] * n[0] + m[1][a] * n[1] + m[2][a] * n[2];
+            }
+
+            return distance;
+        }
+    }
+
+    return Number.MAX_VALUE;
+}
+
 /** If a ball of {@code r} at {@code x} is inside the shape, moves it to the nearest place it just touches and returns true */
 export function pushOut(s: Placed, x: V3, r: number): boolean {
     switch (s.shape) {
+        case 'mesh':
+            return pushFromMesh(s, x, r);
         case 'sphere':
             return pushFromPoint(x, s.p[0], s.p[1], s.p[2], s.radius + r);
         case 'capsule': {

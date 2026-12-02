@@ -5,7 +5,7 @@
  */
 
 import { matches } from './autoColliders';
-import { Placed, pushOut, V3 } from './solvers';
+import { Placed, signedDistance, V3 } from './solvers';
 
 export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith'];
 export const WRAP_LAYERS = ['other', 'players', 'mobs'];
@@ -53,33 +53,36 @@ export function wrapsBone(params: WrapParams, name: string): boolean {
 }
 
 /**
- * How far to move {@code point} to be at least {@code margin} outside every shape: out along the way off the one it is deepest in, by how far inside (or near) it is.
- * Returns the move, or null when nothing is near. Everything is in one space (blocks)
+ * How far to move {@code point} to be at least {@code margin} outside every shape: out along the way off the nearest one, by how far inside (or near) it is, as the
+ * game's {@code WrapSolver.push}. Returns the move, or null when nothing is near. Everything is in one space (blocks)
  */
 export function wrapPush(shapes: readonly Placed[], point: V3, margin: number, reach: number, maxMove: number): V3 | null {
-    let best: V3 | null = null;
-    let bestLength = 0;
+    let best = Number.MAX_VALUE;
+    const g: V3 = [0, 0, 0];
+    const bestGradient: V3 = [0, 0, 0];
 
     for (const shape of shapes) {
-        const at: V3 = [point[0], point[1], point[2]];
+        const d = signedDistance(shape, point, g);
 
-        if (!pushOut(shape, at, margin)) continue;
-
-        const move: V3 = [at[0] - point[0], at[1] - point[1], at[2] - point[2]];
-        const length = Math.hypot(move[0], move[1], move[2]);
-
-        if (length > bestLength) {
-            bestLength = length;
-            best = move;
+        if (d < best) {
+            best = d;
+            bestGradient[0] = g[0];
+            bestGradient[1] = g[1];
+            bestGradient[2] = g[2];
         }
     }
 
-    // a shape's own push already means the point is within the margin of it, which is nearer than any reach
-    if (!best || bestLength < 1e-9 || reach <= 0) return null;
+    if (best >= margin || best > reach) return null;
 
-    const k = Math.min(maxMove, bestLength) / bestLength;
+    const length = Math.hypot(bestGradient[0], bestGradient[1], bestGradient[2]);
 
-    return [best[0] * k, best[1] * k, best[2] * k];
+    if (length < 1e-9) return null;
+
+    const move = Math.min(maxMove, margin - best);
+
+    if (move <= 0) return null;
+
+    return [bestGradient[0] / length * move, bestGradient[1] / length * move, bestGradient[2] / length * move];
 }
 
 /** Pulls each push in a row toward the mean of its neighbours' when that is the bigger; it never lowers a bone's own push. {@code moves} is by bone index, {@code row} the indices in order */
