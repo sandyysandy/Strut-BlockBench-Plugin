@@ -15,7 +15,7 @@ export function groupNames(): string[] {
     const names: string[] = [];
     const visit = (nodes: any[]): void => {
         for (const node of nodes) {
-            if (typeof Group !== 'undefined' && node instanceof Group) names.push(node.name);
+            if ((typeof Group !== 'undefined' && node instanceof Group) || (typeof ArmatureBone !== 'undefined' && node instanceof ArmatureBone)) names.push(node.name);
 
             if (Array.isArray(node.children)) visit(node.children);
         }

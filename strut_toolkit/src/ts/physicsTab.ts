@@ -28,6 +28,7 @@ import { Placed } from './physics/solvers';
 import { checkPhysics, starterPhysics } from './physics/config';
 import { History } from './physics/history';
 import { shownInEditor } from './physics/shown';
+import { readWrap, WrapParams, WrapSolver } from './physics/wrap';
 import { CSS } from './physicsPanels';
 import { windowComponent, WINDOWS } from './physicsComponents';
 
@@ -588,6 +589,147 @@ export class ClothView {
     }
 }
 
+/** The armature bones of the (scoped) project, parents before their children */
+function armatureBones(): any[] {
+    const all = (G.ArmatureBone?.all ?? []) as any[];
+    const own = scope ? all.filter(b => isUnder(b, scope)) : all;
+    const depth = (b: any): number => {
+        let d = 0;
+
+        for (let n = b.parent; n && n !== 'root'; n = n.parent) d++;
+
+        return d;
+    };
+
+    return own.filter(b => b.scene_object).sort((a, b) => depth(a) - depth(b));
+}
+
+/** The wrap section of a physics document: its entries as the game reads them */
+export function wrapsOf(doc: Doc): Map<string, WrapParams> {
+    const out = new Map<string, WrapParams>();
+
+    if (doc && typeof doc.wrap === 'object' && doc.wrap !== null && !Array.isArray(doc.wrap)) {
+        for (const [name, value] of Object.entries(doc.wrap)) {
+            if (typeof value === 'object' && value !== null && !Array.isArray(value)) out.set(name, readWrap(value as Record<string, any>));
+        }
+    }
+
+    return out;
+}
+
+/**
+ * The armature bones that give way to other bodies, as the game does it: each is moved out of the other characters' shapes, and the skinned mesh is drawn from the moved
+ * bones. Moves the bones' own scene objects (so the mesh and its children follow) and puts them back at the next frame
+ */
+export class WrapView {
+    private readonly solver: WrapSolver;
+    /** What was written to each armature bone last frame, and what it was before */
+    private readonly written = new Map<any, { before: any; at: any }>();
+
+    constructor(private readonly group: any, wraps: ReadonlyMap<string, WrapParams>) {
+        this.solver = new WrapSolver(wraps);
+    }
+
+    get active(): boolean {
+        return this.solver.size > 0;
+    }
+
+    /** Re-skins the meshes of the scoped project's armatures from the bones as they are now */
+    private skin(): void {
+        for (const mesh of (G.Mesh?.all ?? []) as any[]) {
+            if (!isUnder(mesh, this.group) || !mesh.mesh) continue;
+
+            const armature = mesh.getArmature?.();
+
+            if (armature) G.Mesh.preview_controller.displayDeformation(mesh, armature.calculateVertexDeformation(mesh));
+        }
+    }
+
+    /** Puts the bones back where the animation has them, unless the animation has already written them again */
+    release(force: boolean): void {
+        for (const [bone, w] of this.written) {
+            const object = bone.scene_object;
+
+            if (object && (force || object.position.equals(w.at))) object.position.copy(w.before);
+        }
+
+        this.written.clear();
+    }
+
+    reset(): void {
+        this.solver.reset();
+    }
+
+    step(seconds: number, others: readonly Placed[], props: readonly Placed[], weights?: ReadonlyMap<string, number>): void {
+        withScope(this.group, () => {
+            this.release(false);
+
+            const bones = armatureBones();
+
+            if (bones.length === 0) return;
+
+            G.Project?.model_3d?.updateMatrixWorld(true);
+
+            const THREE = G.THREE;
+            const animated = new Map<string, V3>();
+            const here = new THREE.Vector3();
+
+            for (const b of bones) {
+                here.setFromMatrixPosition(b.scene_object.matrixWorld);
+                animated.set(b.uuid, [here.x / U, here.y / U, here.z / U]);
+            }
+
+            const named = new Map<string, V3>();
+
+            for (const b of bones) {
+                if (this.solver.names(b.name)) named.set(b.name, animated.get(b.uuid)!);
+            }
+
+            this.solver.step(named, layer => (layer === 'other' ? [...others, ...props] : []), seconds, weights);
+
+            let moved = false;
+            const parentInverse = new THREE.Matrix4();
+            const target = new THREE.Vector3();
+
+            // parents first: a bone's own place is measured after its parent has been moved, so only its own offset is left in it
+            for (const b of bones) {
+                const object = b.scene_object;
+                const offset = this.solver.offset(b.name);
+                const want = animated.get(b.uuid)!;
+
+                object.parent?.updateMatrixWorld(true);
+                object.updateMatrixWorld(true);
+                here.setFromMatrixPosition(object.matrixWorld);
+                target.set((want[0] + offset[0]) * U, (want[1] + offset[1]) * U, (want[2] + offset[2]) * U);
+
+                if (here.distanceToSquared(target) < 1e-10) continue;
+
+                const before = object.position.clone();
+
+                parentInverse.copy(object.parent.matrixWorld).invert();
+                object.position.copy(target.applyMatrix4(parentInverse));
+                object.updateMatrixWorld(true);
+                this.written.set(b, { before, at: object.position.clone() });
+                moved = true;
+            }
+
+            if (moved || this.written.size > 0) this.skin();
+        });
+    }
+
+    /** Gives the bones back as the animation has them, and the meshes skinned from them */
+    dispose(): void {
+        try {
+            withScope(this.group, () => {
+                this.release(true);
+                G.Project?.model_3d?.updateMatrixWorld(true);
+                this.skin();
+            });
+        }
+        catch { /* the project is closing */ }
+    }
+}
+
 /**
  * The physics of one actor of a scene, run for the preview only: its own rig over its own bones (an actor is one model, whatever the bones of the others are called), driven
  * by the scene's animation as it is shown. Nothing here is kept in the project or exported
@@ -595,6 +737,7 @@ export class ClothView {
 export class ActorSimulation {
     private readonly rig: PhysicsRig;
     private readonly cloth = new ClothView();
+    private readonly wrap: WrapView;
     /** What was written to each bone last frame, and what it was before: put back at the next frame unless the animation has already replaced it */
     private readonly written = new Map<any, { before: { q: any; s: any }; q: any; s: any }>();
 
@@ -602,6 +745,7 @@ export class ActorSimulation {
     private readonly source: ClothSource;
 
     constructor(private readonly group: any, readonly text: string) {
+        this.wrap = new WrapView(group, wrapsOf(readDoc(text)));
         this.source = withScope(group, () => clothSource());
         this.rig = withScope(group, () => new PhysicsRig(
             groups().map(g => ({ name: g.name as string, parent: groupName(g.parent) })),
@@ -665,6 +809,8 @@ export class ActorSimulation {
             G.Project?.model_3d?.updateMatrixWorld(true);
             if (draw) this.cloth.draw(this.rig, this.source);
         });
+
+        if (this.wrap.active) this.wrap.step(seconds, others, shapes);
     }
 
     /** How far each soft or carried mesh of this character is from where the animation puts it, by name (blocks), for the panel */
@@ -676,11 +822,13 @@ export class ActorSimulation {
     suspend(): void {
         this.written.clear();
         this.cloth.remove();
+        this.wrap.dispose();
     }
 
     /** Lets the physics go back to rest: the next step starts from the pose it is given */
     reset(): void {
         this.rig.reset();
+        this.wrap.reset();
     }
 
     /** This character's own body shapes at the pose it was last stepped to (blocks), for the other characters' parts to press on */
@@ -693,6 +841,7 @@ export class ActorSimulation {
         try {
             withScope(this.group, () => this.release(true));
             this.cloth.remove();
+            this.wrap.dispose();
         }
         catch { /* the project is closing */ }
     }
@@ -724,7 +873,7 @@ class Session {
 
         this.rig = new PhysicsRig(bones, this.doc, options => generateAutoColliders(autoBones(), options), meshInputs());
 
-        const check = checkPhysics(writeDoc(this.doc), bones.map(b => b.name));
+        const check = checkPhysics(writeDoc(this.doc), [...bones.map(b => b.name), ...armatureBones().map(b => b.name as string)]);
 
         ui.problems = [...check.warnings, ...this.rig.problems];
         ui.summary = summarise(this.doc);
@@ -1500,7 +1649,7 @@ class Session {
     }
 
     private checkJson(text: string): boolean {
-        const check = checkPhysics(text, groups().map(g => g.name as string));
+        const check = checkPhysics(text, [...groups().map(g => g.name as string), ...armatureBones().map(b => b.name as string)]);
 
         ui.jsonOk = check.document !== null && check.warnings.length === 0;
         ui.jsonProblems = check.document === null ? [] : [...check.warnings];

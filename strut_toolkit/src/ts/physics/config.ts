@@ -5,6 +5,7 @@
  */
 
 import { resolveFlesh } from './flesh';
+import { WRAP_KEYS, WRAP_LAYERS } from './wrap';
 
 /** The extension section the game looks for */
 export const PHYSICS_SECTION = 'strut_physics:physics';
@@ -14,7 +15,7 @@ export const CHAIN_PRESETS = ['hair', 'tail', 'ear'] as const;
 export const CLOTH_PRESETS = ['cloth', 'cloth-silk', 'cloth-stiff'] as const;
 export { FLESH_PRESETS } from './flesh';
 
-const TOP_KEYS = ['defaults', 'bones', 'version', 'chains', 'cloth', 'flesh', 'soft', 'colliders', 'autoColliders', 'ragdoll'];
+const TOP_KEYS = ['defaults', 'bones', 'version', 'chains', 'cloth', 'flesh', 'soft', 'colliders', 'autoColliders', 'ragdoll', 'wrap', 'apertures'];
 const BONE_KEYS = ['preset', 'frequency', 'damping', 'inertia', 'gravity', 'rotate', 'translate', 'tip', 'length', 'limit', 'maxTranslate', 'translateScale',
     'weight', 'collidesWith', 'radius', 'squish', 'collideBones', 'ignoreBones'];
 const CHAIN_KEYS = ['bones', 'preset', 'frequency', 'damping', 'inertia', 'gravity', 'radius', 'maxAngle', 'tipLength', 'weight', 'friction', 'collidesWith', 'collideBones', 'ignoreBones'];
@@ -30,6 +31,8 @@ export interface PhysicsCheck {
     readonly chains: number;
     readonly cloth: number;
     readonly colliders: number;
+    /** How many wrap entries (bones that give way to another body) */
+    readonly wraps: number;
     /** Whether the document has a ragdoll skeleton */
     readonly ragdoll: boolean;
 }
@@ -54,12 +57,12 @@ export function checkPhysics(text: string, boneNames?: readonly string[]): Physi
         const parsed = JSON.parse(text);
 
         if (!isObject(parsed))
-            return { document: null, warnings: ['the physics text must be a JSON object'], bones: 0, chains: 0, cloth: 0, colliders: 0, ragdoll: false };
+            return { document: null, warnings: ['the physics text must be a JSON object'], bones: 0, chains: 0, cloth: 0, colliders: 0, wraps: 0, ragdoll: false };
 
         document = parsed;
     }
     catch (error) {
-        return { document: null, warnings: [`not valid JSON (${(error as Error).message})`], bones: 0, chains: 0, cloth: 0, colliders: 0, ragdoll: false };
+        return { document: null, warnings: [`not valid JSON (${(error as Error).message})`], bones: 0, chains: 0, cloth: 0, colliders: 0, wraps: 0, ragdoll: false };
     }
 
     for (const key of Object.keys(document)) {
@@ -76,6 +79,37 @@ export function checkPhysics(text: string, boneNames?: readonly string[]): Physi
     const flesh = { ...(isObject(document.soft) ? document.soft : {}), ...(isObject(document.flesh) ? document.flesh : {}) };
 
     if (isObject(document.soft)) warnings.push('the "soft" section is now called "flesh"; it is read as flesh');
+
+    const wrap = isObject(document.wrap) ? document.wrap : {};
+
+    if (document.wrap !== undefined && !isObject(document.wrap)) warnings.push('"wrap" must be an object of wrap name to settings');
+
+    for (const [name, value] of Object.entries(wrap)) {
+        const where = `wrap "${name}"`;
+
+        if (!isObject(value)) {
+            warnings.push(`${where} must be an object`);
+
+            continue;
+        }
+
+        for (const key of Object.keys(value)) {
+            if (!WRAP_KEYS.includes(key)) warnings.push(`${where}: unknown key "${key}"`);
+        }
+
+        const listed = [...(Array.isArray(value.bones) ? value.bones : []), ...(Array.isArray(value.rows) ? value.rows.flat() : [])];
+
+        if (listed.length === 0) warnings.push(`${where}: names no bones`);
+
+        // a row names bones exactly; a pattern in "bones" names whatever matches
+        if (Array.isArray(value.rows)) value.rows.flat().forEach((b: unknown) => known(String(b), where));
+
+        if (Array.isArray(value.collidesWith)) {
+            for (const layer of value.collidesWith) {
+                if (!WRAP_LAYERS.includes(layer)) warnings.push(`${where}: unknown layer "${layer}" in "collidesWith" (known: ${WRAP_LAYERS.join(', ')})`);
+            }
+        }
+    }
 
     const colliders = Array.isArray(document.colliders) ? document.colliders : [];
 
@@ -205,6 +239,7 @@ export function checkPhysics(text: string, boneNames?: readonly string[]): Physi
         chains: Object.keys(chains).length,
         cloth: Object.keys(cloth).length + Object.keys(flesh).length,
         colliders: colliders.length,
+        wraps: Object.keys(wrap).length,
         ragdoll: isObject(document.ragdoll),
     };
 }
@@ -216,7 +251,7 @@ export function checkPhysics(text: string, boneNames?: readonly string[]): Physi
 export function encodePhysicsSection(text: string): Uint8Array | null {
     const check = checkPhysics(text);
 
-    if (check.document === null || (check.bones === 0 && check.chains === 0 && check.cloth === 0 && check.colliders === 0 && !check.ragdoll)) return null;
+    if (check.document === null || (check.bones === 0 && check.chains === 0 && check.cloth === 0 && check.colliders === 0 && check.wraps === 0 && !check.ragdoll)) return null;
 
     return new TextEncoder().encode(JSON.stringify(check.document));
 }
