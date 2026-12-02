@@ -96,6 +96,8 @@ export interface Placed {
     half: V3;
     axes: number[][];
     sdf?: MeshSdf;
+    /** The bone the shape is on and every bone it hangs from, its own first; absent for a shape that is not on a model's bone */
+    bones?: readonly string[];
 }
 
 function pushFromPoint(x: V3, cx: number, cy: number, cz: number, reach: number): boolean {

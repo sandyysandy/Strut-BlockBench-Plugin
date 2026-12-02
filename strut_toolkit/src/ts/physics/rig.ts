@@ -586,19 +586,22 @@ export class PhysicsRig {
         const at = (local: V3): V3 => add(add(frame.origin, qrotate(frame.orientation, scale(local, 1 / 16))), offset);
         const turn = spec.rotation ? qmul(frame.orientation, qfromEulerDegrees(spec.rotation)) : frame.orientation;
         const axes = [qrotate(turn, [1, 0, 0]), qrotate(turn, [0, 1, 0]), qrotate(turn, [0, 0, 1])];
+        const bones: string[] = [];
+
+        for (let b: string | null | undefined = spec.bone; b && !bones.includes(b); b = this.parents.get(b)) bones.push(b);
 
         if (spec.shape === 'mesh' && spec.field) {
             // the field is in the bone's space, from its pivot, in blocks: q is the pivot, p and radius the grid's bounding sphere
             const f = spec.field;
             const pivot = add(frame.origin, offset);
 
-            return { shape: 'mesh', p: add(pivot, qrotate(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f };
+            return { shape: 'mesh', p: add(pivot, qrotate(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f, bones };
         }
 
         return {
             shape: spec.shape === 'mesh' ? 'box' : spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
             half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
-            axes,
+            axes, bones,
         };
     }
 

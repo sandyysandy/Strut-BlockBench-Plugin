@@ -7,7 +7,7 @@
 import { matches } from './autoColliders';
 import { closeDistance, Placed, V3 } from './solvers';
 
-export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith'];
+export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones'];
 export const WRAP_LAYERS = ['other', 'players', 'mobs'];
 
 export interface WrapParams {
@@ -21,6 +21,8 @@ export interface WrapParams {
     readonly close: number;
     readonly weight: number;
     readonly collidesWith: readonly string[];
+    /** When not empty, the only shapes of other bodies given way to are those on these bones or on bones under them (names or patterns): one part of a body */
+    readonly collideBones: readonly string[];
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -44,7 +46,18 @@ export function readWrap(value: Record<string, any>): WrapParams {
         close: number(value.close, 8),
         weight: clamp(number(value.weight, 1), 0, 1),
         collidesWith: Array.isArray(value.collidesWith) ? strings(value.collidesWith) : ['other'],
+        collideBones: strings(value.collideBones),
     };
+}
+
+/**
+ * Whether a shape on the bones {@code path} (its own first, then each it hangs from; absent for a shape that is not a model's) is given way to: the game's
+ * {@code WrapParams.feelsBones}
+ */
+export function feelsBones(params: WrapParams, path: readonly string[] | undefined): boolean {
+    if (params.collideBones.length === 0) return true;
+
+    return !!path && params.collideBones.some(pattern => path.some(bone => matches(pattern, bone)));
 }
 
 /** Whether a bone name is one of those a wrap names (a name, or a pattern with {@code *}) */
@@ -249,7 +262,7 @@ export class WrapSolver {
         for (const [name, params] of this.wraps) {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));
             const index = new Map(names.map((n, i) => [n, i]));
-            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer));
+            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer)).filter(s => feelsBones(params, s.bones));
             const rows = params.rows.map(row => row.filter(n => index.has(n)).map(n => index.get(n)!));
             const points = names.map(n => positions.get(n)!);
             // each bone gives way across the opening, out from the middle of the bones: a ring round what is put through it

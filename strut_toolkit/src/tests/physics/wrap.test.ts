@@ -1,6 +1,6 @@
 import { checkPhysics, encodePhysicsSection } from '../../ts/physics/config';
 import { Placed } from '../../ts/physics/solvers';
-import { easeOffset, readWrap, smoothRow, WrapSolver, wrapOutward, wrapPush, wrapsBone } from '../../ts/physics/wrap';
+import { easeOffset, feelsBones, readWrap, smoothRow, WrapSolver, wrapOutward, wrapPush, wrapsBone } from '../../ts/physics/wrap';
 import { V3 } from '../../ts/physics/solvers';
 
 /** A rod along z through the origin */
@@ -132,5 +132,25 @@ describe('the wrap section of a physics document', () => {
 
     it('is a section on its own', () => {
         expect(encodePhysicsSection(text)).not.toBeNull();
+    });
+});
+
+describe('collideBones', () => {
+    it('keeps only the shapes on those bones and the bones under them', () => {
+        const all = readWrap({});
+        const part = readWrap({ collideBones: ['shaft'] });
+
+        expect(feelsBones(all, ['torso'])).toBe(true);
+        expect(feelsBones(all, undefined)).toBe(true);
+        expect(feelsBones(part, ['shaft', 'middle'])).toBe(true);
+        expect(feelsBones(part, ['tip', 'shaft', 'middle'])).toBe(true);
+        expect(feelsBones(part, ['side', 'middle'])).toBe(false);
+        expect(feelsBones(part, undefined)).toBe(false);
+    });
+
+    it('is a known key of a wrap', () => {
+        const check = checkPhysics(JSON.stringify({ wrap: { lips: { bones: ['front*'], collideBones: ['shaft'] } } }), ['front1']);
+
+        expect(check.warnings.some(w => w.includes('collideBones'))).toBe(false);
     });
 });

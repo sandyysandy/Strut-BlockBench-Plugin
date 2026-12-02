@@ -16326,16 +16326,19 @@ class PhysicsRig {
         const at = (local) => (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)((0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(frame.origin, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, (0,_math__WEBPACK_IMPORTED_MODULE_0__.scale)(local, 1 / 16))), offset);
         const turn = spec.rotation ? (0,_math__WEBPACK_IMPORTED_MODULE_0__.qmul)(frame.orientation, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qfromEulerDegrees)(spec.rotation)) : frame.orientation;
         const axes = [(0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [1, 0, 0]), (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [0, 1, 0]), (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(turn, [0, 0, 1])];
+        const bones = [];
+        for (let b = spec.bone; b && !bones.includes(b); b = this.parents.get(b))
+            bones.push(b);
         if (spec.shape === 'mesh' && spec.field) {
             // the field is in the bone's space, from its pivot, in blocks: q is the pivot, p and radius the grid's bounding sphere
             const f = spec.field;
             const pivot = (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(frame.origin, offset);
-            return { shape: 'mesh', p: (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(pivot, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f };
+            return { shape: 'mesh', p: (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(pivot, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f, bones };
         }
         return {
             shape: spec.shape === 'mesh' ? 'box' : spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
             half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
-            axes,
+            axes, bones,
         };
     }
     floorShape() {
@@ -17240,6 +17243,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   WRAP_LAYERS: () => (/* binding */ WRAP_LAYERS),
 /* harmony export */   WrapSolver: () => (/* binding */ WrapSolver),
 /* harmony export */   easeOffset: () => (/* binding */ easeOffset),
+/* harmony export */   feelsBones: () => (/* binding */ feelsBones),
 /* harmony export */   readWrap: () => (/* binding */ readWrap),
 /* harmony export */   smoothRow: () => (/* binding */ smoothRow),
 /* harmony export */   wrapOutward: () => (/* binding */ wrapOutward),
@@ -17255,7 +17259,7 @@ __webpack_require__.r(__webpack_exports__);
  */
 
 
-const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith'];
+const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones'];
 const WRAP_LAYERS = ['other', 'players', 'mobs'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function number(value, fallback) {
@@ -17275,7 +17279,17 @@ function readWrap(value) {
         close: number(value.close, 8),
         weight: clamp(number(value.weight, 1), 0, 1),
         collidesWith: Array.isArray(value.collidesWith) ? strings(value.collidesWith) : ['other'],
+        collideBones: strings(value.collideBones),
     };
+}
+/**
+ * Whether a shape on the bones {@code path} (its own first, then each it hangs from; absent for a shape that is not a model's) is given way to: the game's
+ * {@code WrapParams.feelsBones}
+ */
+function feelsBones(params, path) {
+    if (params.collideBones.length === 0)
+        return true;
+    return !!path && params.collideBones.some(pattern => path.some(bone => (0,_autoColliders__WEBPACK_IMPORTED_MODULE_0__.matches)(pattern, bone)));
 }
 /** Whether a bone name is one of those a wrap names (a name, or a pattern with {@code *}) */
 function wrapsBone(params, name) {
@@ -17449,7 +17463,7 @@ class WrapSolver {
         for (const [name, params] of this.wraps) {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));
             const index = new Map(names.map((n, i) => [n, i]));
-            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer));
+            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer)).filter(s => feelsBones(params, s.bones));
             const rows = params.rows.map(row => row.filter(n => index.has(n)).map(n => index.get(n)));
             const points = names.map(n => positions.get(n));
             // each bone gives way across the opening, out from the middle of the bones: a ring round what is put through it
