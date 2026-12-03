@@ -1,6 +1,6 @@
 import { checkPhysics, encodePhysicsSection } from '../../ts/physics/config';
 import { Placed } from '../../ts/physics/solvers';
-import { easeOffset, feelsBones, readWrap, smoothRow, WrapDrag, wrapDrag, WrapSolver, wrapOutward, wrapPush, wrapsBone } from '../../ts/physics/wrap';
+import { easeOffset, feelsBones, readWrap, smoothRow, WrapDrag, wrapDrag, WrapSolver, wrapOutward, wrapPush, wrapSpread, wrapsBone } from '../../ts/physics/wrap';
 import { V3 } from '../../ts/physics/solvers';
 
 /** A rod along z through the origin */
@@ -272,5 +272,54 @@ describe('wrapDrag', () => {
         expect(readWrap({}).collideHidden).toBe(false);
         expect(readWrap({ collideHidden: true }).collideHidden).toBe(true);
         expect(readWrap({ collideHidden: 'yes' }).collideHidden).toBe(false);
+        expect(readWrap({}).dragFalloff).toBe(0);
+        expect(readWrap({ dragFalloff: 0.08 }).dragFalloff).toBe(0.08);
+        expect(readWrap({ dragFalloff: -1 }).dragFalloff).toBe(0);
+    });
+});
+
+describe('wrapSpread', () => {
+    it('carries the bones round a dragged one less the farther they are, as the game does', () => {
+        const drags: V3[] = [[0, 0, 0.02], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+        const points: V3[] = [[0, 0, 0], [0, 0.025, 0], [0, 0.05, 0], [0, 0.075, 0], [0, 0.1, 0]];
+        const out = wrapSpread(drags, points, 0.1);
+
+        expect(out.map(d => d[2])).toEqual([0.02, 0.02 * 0.84375, 0.01, 0.02 * 0.15625, 0].map(v => expect.closeTo(v, 9)));
+        expect(drags[1][2]).toBe(0);
+    });
+
+    it('takes the farthest-carrying drag, not a sum, and is off at 0', () => {
+        const drags: V3[] = [[0, 0, 0.02], [0, 0, 0], [0, 0, 0.02], [0, 0, 0.01]];
+        const points: V3[] = [[0, -0.01, 0], [0, 0, 0], [0, 0.01, 0], [0, 0.011, 0]];
+        const out = wrapSpread(drags, points, 0.1);
+
+        expect(out[1][2]).toBeLessThan(0.02);
+        expect(out[1][2]).toBeGreaterThan(0.019);
+        expect(out[3][2]).toBeGreaterThan(0.019);
+        expect(wrapSpread(drags, points, 0)[1][2]).toBe(0);
+    });
+
+    it('carries a wrap bone off the part along with the dragged ones in a step', () => {
+        const run = (dragFalloff: number) => {
+            const solver = new WrapSolver(new Map([['lips', readWrap({ bones: ['L', 'R', 'U'], rows: [['L'], ['R']], margin: 0.002, maxMove: 0.05, drag: 1, dragMax: 0.03, dragReturn: 4, dragFalloff })]]));
+            // U is above the opening, off the part
+            const positions = new Map<string, V3>([['L', [0.0066, 0, 0]], ['R', [-0.0066, 0, 0]], ['U', [0, 0.06, 0]]]);
+
+            for (let i = 0; i < 30; i++) {
+                const part: Placed = { ...rod(0.03), p: [0, 0, -1 + 0.001 * i], q: [0, 0, 1 + 0.001 * i], bones: ['shaft'] };
+
+                solver.step(positions, layer => (layer === 'other' ? [part] : []), i / 60);
+            }
+
+            return [solver.offset('L')[2], solver.offset('U')[2]];
+        };
+
+        const [cutL, cutU] = run(0);
+        const [spreadL, spreadU] = run(0.1);
+
+        expect(cutU).toBe(0);
+        expect(spreadU).toBeGreaterThan(0.001);
+        expect(spreadU).toBeLessThan(spreadL);
+        expect(spreadL).toBeCloseTo(cutL, 9);
     });
 });

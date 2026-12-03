@@ -17251,6 +17251,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   wrapDrag: () => (/* binding */ wrapDrag),
 /* harmony export */   wrapOutward: () => (/* binding */ wrapOutward),
 /* harmony export */   wrapPush: () => (/* binding */ wrapPush),
+/* harmony export */   wrapSpread: () => (/* binding */ wrapSpread),
 /* harmony export */   wrapsBone: () => (/* binding */ wrapsBone)
 /* harmony export */ });
 /* harmony import */ var _autoColliders__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./autoColliders */ "./ts/physics/autoColliders.ts");
@@ -17262,7 +17263,7 @@ __webpack_require__.r(__webpack_exports__);
  */
 
 
-const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn', 'collideHidden'];
+const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn', 'dragFalloff', 'collideHidden'];
 const WRAP_LAYERS = ['other', 'players', 'mobs'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function number(value, fallback) {
@@ -17286,6 +17287,7 @@ function readWrap(value) {
         drag: clamp(number(value.drag, 0), 0, 1),
         dragMax: Math.max(0, number(value.dragMax, 0.03)),
         dragReturn: Math.max(0, number(value.dragReturn, 4)),
+        dragFalloff: Math.max(0, number(value.dragFalloff, 0)),
         collideHidden: value.collideHidden === true,
     };
 }
@@ -17565,6 +17567,37 @@ function wrapDrag(state, shapes, point, across, params, seconds) {
     state.local = toLocal(touched, held);
     state.at = held;
 }
+/**
+ * Each bone's drag with its neighbours' spread to it (the game's {@code WrapSolver.spread}): a bone within {@code falloff} of a dragged one is carried by that
+ * one's drag scaled down smoothly with the distance (all of it beside it, none at {@code falloff}), and of all that reach it, it takes the one that carries it
+ * farthest, its own included. The drags are read, not changed
+ */
+function wrapSpread(drags, points, falloff) {
+    const out = drags.map(d => [d[0], d[1], d[2]]);
+    if (falloff <= 0)
+        return out;
+    for (let i = 0; i < drags.length; i++) {
+        let best = Math.hypot(drags[i][0], drags[i][1], drags[i][2]);
+        for (let j = 0; j < drags.length; j++) {
+            if (j === i)
+                continue;
+            const own = Math.hypot(drags[j][0], drags[j][1], drags[j][2]);
+            if (own <= best)
+                continue;
+            const d = Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1], points[i][2] - points[j][2]);
+            if (d >= falloff)
+                continue;
+            const t = 1 - d / falloff;
+            // eased at both ends: no kink at the dragged bone nor where the reach ends
+            const k = t * t * (3 - 2 * t);
+            if (own * k > best) {
+                best = own * k;
+                out[i] = [drags[j][0] * k, drags[j][1] * k, drags[j][2] * k];
+            }
+        }
+    }
+    return out;
+}
 /** Eases a bone's offset toward its target: at the opening rate while the target is farther out than it is, at the closing rate while it is coming back */
 function easeOffset(offset, target, params, seconds) {
     const now = Math.hypot(offset[0], offset[1], offset[2]);
@@ -17637,6 +17670,7 @@ class WrapSolver {
                 smoothRow(moves, row, params.smooth);
             const weight = params.weight * ((_a = weights === null || weights === void 0 ? void 0 : weights.get(name)) !== null && _a !== void 0 ? _a : 1);
             // then each bone touching the part is carried with it as it moves, in and out and along the opening, on top of the push
+            const drags = names.map(() => [0, 0, 0]);
             names.forEach((n, i) => {
                 var _a;
                 const key = name + '\u0000' + n;
@@ -17648,9 +17682,16 @@ class WrapSolver {
                 }
                 const at = [points[i][0] + moves[i][0] * weight, points[i][1] + moves[i][1] * weight, points[i][2] + moves[i][2] * weight];
                 wrapDrag(drag, present, at, outward[i], params, seconds);
-                for (let a = 0; a < 3; a++)
-                    moves[i][a] += drag.offset[a];
+                drags[i] = drag.offset;
             });
+            // and the bones round them less, the farther they are
+            if (present.length > 0) {
+                const carried = wrapSpread(drags, points, params.dragFalloff);
+                names.forEach((n, i) => {
+                    for (let a = 0; a < 3; a++)
+                        moves[i][a] += carried[i][a];
+                });
+            }
             names.forEach((n, i) => {
                 var _a;
                 const sum = (_a = total.get(n)) !== null && _a !== void 0 ? _a : [0, 0, 0];
