@@ -3,6 +3,7 @@
  * can compute from the state, and the methods that pass what the user does to the session. Each window is one component built from these around its own template.
  * The state ({@code ui}) is shared, so all of the windows show the same thing
  */
+import { PHYSICS_ICON } from './icons';
 import {
     BONES_TEMPLATE, CHAIN_GROUPS, CLOTH_GROUPS, FLESH_GROUPS, Group, JSON_TEMPLATE, KIND_HELP, KIND_ICONS, KIND_OPTIONS, OBJECTS_TEMPLATE, PROPERTIES_TEMPLATE, SHAPES_TEMPLATE,
     SIMULATE_TEMPLATE, SPRING_GROUPS,
@@ -305,7 +306,7 @@ export function windowComponent(id: WindowId, ui: any, session: any, openPhysics
 
 /** The windows, with where each docks until the user moves it */
 export const WINDOWS: { id: WindowId; panel: string; name: string; icon: string; position: Record<string, any> }[] = [
-    { id: 'simulate', panel: 'strut_physics_panel', name: 'Physics', icon: 'play_circle', position: { slot: 'right_bar', height: 330 } },
+    { id: 'simulate', panel: 'strut_physics_panel', name: 'Physics', icon: PHYSICS_ICON, position: { slot: 'right_bar', height: 330 } },
     { id: 'bones', panel: 'strut_physics_bones', name: 'Physics: Bones', icon: 'account_tree', position: { slot: 'left_bar', height: 420 } },
     { id: 'properties', panel: 'strut_physics_properties', name: 'Physics: Properties', icon: 'tune', position: { slot: 'right_bar', height: 620 } },
     { id: 'shapes', panel: 'strut_physics_shapes', name: 'Physics: Shapes', icon: 'category', position: { slot: 'right_bar', height: 360, folded: true } },

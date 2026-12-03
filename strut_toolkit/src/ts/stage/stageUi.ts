@@ -12,6 +12,7 @@ import { Problem } from './stageFormat';
 import { ImageFile, imageDataUrl, matchTextures } from './textureMatch';
 import { workspaceFormat } from './workspaceFormat';
 import { createScenePanel, deleteScenePanel } from './scenePanel';
+import { PHYSICS_ICON } from '../icons';
 import { attachActorPhysics, detachActorPhysics, loadScenePhysics, physicsPreviewOn, physicsStatus, setActorPhysics, setPhysicsPreview, unloadScenePhysics } from './scenePhysics';
 import { startTour } from '../tour/tourManager';
 import { loadTimelineGrouping, unloadTimelineGrouping } from './timelineGrouping';
@@ -422,8 +423,11 @@ function editActorDetails(meta: NonNullable<ReturnType<typeof readMeta>>, role: 
             lead: { label: 'Lead role', type: 'checkbox', value: actor.lead === true },
             camera: { label: 'Camera bone', type: 'text', value: actor.camera ?? '' },
             physicsFile: { label: 'Physics config', type: 'info', text: actor.physicsFile ? `${actor.physicsFile} (attached)` : actor.physics ? 'the physics of the model' : 'none: attach one to preview this character with its physics' },
-            attach: { label: 'Attach a physics config file...', type: 'checkbox', value: false, description: 'After saving, asks for the physics JSON of this character (the one the game reads), which says which bone does what, to preview the scene with' },
-            ...(actor.physics ? { detach: { label: 'Remove the physics config', type: 'checkbox', value: false } } : {}),
+            physicsChange: {
+                label: 'Change it', type: 'select', value: 'keep',
+                options: { keep: actor.physics ? 'Keep it' : 'Leave it', load: actor.physics ? 'Load another file...' : 'Load a file...', ...(actor.physicsFile ? { remove: 'Remove it' } : {}) },
+                description: 'A physics config is the JSON the game reads for this character, which says which bone does what, to preview the scene with. Loading asks for the file once this is saved',
+            },
             ...(actor.physics ? { physics: { label: 'Physics in the preview', type: 'checkbox', value: actor.physicsOn !== false, description: 'Simulates this character\'s own physics while the scene is previewed with its physics on (Strut Scenes: Preview Physics). Only for looking at the scene: nothing is exported' } } : {}),
             remove: { label: 'Remove this character', type: 'checkbox', value: false, description: 'Takes the character, its model, its textures and its keyframes out of the scene' },
         },
@@ -449,10 +453,10 @@ function editActorDetails(meta: NonNullable<ReturnType<typeof readMeta>>, role: 
 
             if (actor.physics) setActorPhysics(role, form.physics !== false);
 
-            if (form.detach)
+            if (form.physicsChange === 'remove')
                 detachActorPhysics(role);
 
-            if (form.attach)
+            if (form.physicsChange === 'load')
                 setTimeout(() => attachPhysicsDialog(role), 0);
         },
     }).show();
@@ -741,6 +745,7 @@ export function loadStageUi(): void {
         togglePhysicsPreview: () => setPhysicsPreview(!physicsPreviewOn()),
         toggleActorPhysics: (role, on) => setActorPhysics(role, on),
         attachPhysics: attachPhysicsDialog,
+        detachPhysics: detachActorPhysics,
     });
     loadScenePhysics();
 }
@@ -847,7 +852,7 @@ export function createStageMenuItems(): { action: Action; menuCategory: string }
             }),
             menuCategory: 'view',
         },
-        item('strut_workspace_physics_preview', 'Strut Scenes: Preview Physics', 'waves', 'Shows or hides the physics of the characters (their own, from their models) on the scene\'s animation, to see how it changes the scene. Only a preview: nothing is exported. Shows the game\'s bed from the Pack Creator link as something the physics collides with', () => setPhysicsPreview(!physicsPreviewOn())),
+        item('strut_workspace_physics_preview', 'Strut Scenes: Preview Physics', PHYSICS_ICON, 'Shows or hides the physics of the characters (their own, from their models) on the scene\'s animation, to see how it changes the scene. Only a preview: nothing is exported. Shows the game\'s bed from the Pack Creator link as something the physics collides with', () => setPhysicsPreview(!physicsPreviewOn())),
         item('strut_workspace_check', 'Strut Scenes: Check the Scene', 'fact_check', 'Check the scene for what would stop an export or make it wrong', checkWorkspace),
         {
             action: new (Action as any)('strut_workspace_export', {

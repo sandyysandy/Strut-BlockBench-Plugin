@@ -10454,6 +10454,67 @@ function monkeypatchAnimatorBuildFile() {
 
 /***/ }),
 
+/***/ "./ts/icons.ts":
+/*!*********************!*\
+  !*** ./ts/icons.ts ***!
+  \*********************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   PHYSICS_ICON: () => (/* binding */ PHYSICS_ICON),
+/* harmony export */   iconCss: () => (/* binding */ iconCss),
+/* harmony export */   loadIcons: () => (/* binding */ loadIcons),
+/* harmony export */   unloadIcons: () => (/* binding */ unloadIcons)
+/* harmony export */ });
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * The plugin's own icons. Blockbench draws an {@code icon-name} as an element of that class, so an icon of ours is a class with a mask: it takes the colour of the text
+ * around it (the theme's, the accent when a button is on, white on a hovered button) and scales with the font size, as the built-in ones do
+ */
+/**
+ * Physics: a weight hanging on a spring, with the arcs it swings through. It says "something moves under its own weight", which the generic wave it replaces did not
+ * (that one is the water of the game's own fluids)
+ */
+const PHYSICS_ICON = 'icon-strut_physics';
+const SVG = {
+    [PHYSICS_ICON]: [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">',
+        // the ceiling it hangs from
+        '<path d="M6 2.2h12" stroke="#000" stroke-width="1.9" stroke-linecap="round" fill="none"/>',
+        // the spring
+        '<path d="M12 2.8v1.9l-4.6 1.7 9.2 2.9-9.2 2.9 9.2 2.9-4.6 1.7v1" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
+        // the weight
+        '<circle cx="12" cy="19.6" r="3.4" fill="#000"/>',
+        // the swing, to either side of it
+        '<path d="M5.6 16.6a5.4 5.4 0 0 0 0 6M18.4 16.6a5.4 5.4 0 0 1 0 6" stroke="#000" stroke-width="1.6" stroke-linecap="round" fill="none"/>',
+        '</svg>',
+    ].join(''),
+};
+let styles = null;
+/** The CSS that gives each icon its shape; the data URL is the mask */
+function iconCss() {
+    return Object.entries(SVG).map(([name, svg]) => `
+        .${name} { display: inline-block; width: 1em; height: 1em; vertical-align: middle; background-color: currentColor;
+            -webkit-mask: url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat; mask: url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat; }
+        i.${name}:before, i.${name}:after { content: none; }
+    `).join('\n');
+}
+function loadIcons() {
+    var _a;
+    if (!styles)
+        styles = (_a = globalThis.Blockbench) === null || _a === void 0 ? void 0 : _a.addCSS(iconCss());
+}
+function unloadIcons() {
+    var _a;
+    (_a = styles === null || styles === void 0 ? void 0 : styles.delete) === null || _a === void 0 ? void 0 : _a.call(styles);
+    styles = null;
+}
+
+
+/***/ }),
+
 /***/ "./ts/keyframe.ts":
 /*!************************!*\
   !*** ./ts/keyframe.ts ***!
@@ -17723,6 +17784,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   WINDOWS: () => (/* binding */ WINDOWS),
 /* harmony export */   windowComponent: () => (/* binding */ windowComponent)
 /* harmony export */ });
+/* harmony import */ var _icons__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./icons */ "./ts/icons.ts");
 /* harmony import */ var _physicsPanels__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./physicsPanels */ "./ts/physicsPanels.ts");
 /* harmony import */ var _physics_motion__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./physics/motion */ "./ts/physics/motion.ts");
 /* harmony import */ var _physics_edit__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./physics/edit */ "./ts/physics/edit.ts");
@@ -17731,6 +17793,7 @@ __webpack_require__.r(__webpack_exports__);
  * can compute from the state, and the methods that pass what the user does to the session. Each window is one component built from these around its own template.
  * The state ({@code ui}) is shared, so all of the windows show the same thing
  */
+
 
 
 
@@ -18021,7 +18084,7 @@ function windowComponent(id, ui, session, openPhysicsJson) {
 }
 /** The windows, with where each docks until the user moves it */
 const WINDOWS = [
-    { id: 'simulate', panel: 'strut_physics_panel', name: 'Physics', icon: 'play_circle', position: { slot: 'right_bar', height: 330 } },
+    { id: 'simulate', panel: 'strut_physics_panel', name: 'Physics', icon: _icons__WEBPACK_IMPORTED_MODULE_3__.PHYSICS_ICON, position: { slot: 'right_bar', height: 330 } },
     { id: 'bones', panel: 'strut_physics_bones', name: 'Physics: Bones', icon: 'account_tree', position: { slot: 'left_bar', height: 420 } },
     { id: 'properties', panel: 'strut_physics_properties', name: 'Physics: Properties', icon: 'tune', position: { slot: 'right_bar', height: 620 } },
     { id: 'shapes', panel: 'strut_physics_shapes', name: 'Physics: Shapes', icon: 'category', position: { slot: 'right_bar', height: 360, folded: true } },
@@ -18629,6 +18692,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   withScope: () => (/* binding */ withScope),
 /* harmony export */   wrapsOf: () => (/* binding */ wrapsOf)
 /* harmony export */ });
+/* harmony import */ var _icons__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./icons */ "./ts/icons.ts");
 /* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
 /* harmony import */ var _physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./physics/autoColliders */ "./ts/physics/autoColliders.ts");
 /* harmony import */ var _physics_meshSdf__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./physics/meshSdf */ "./ts/physics/meshSdf.ts");
@@ -18655,6 +18719,7 @@ __webpack_require__.r(__webpack_exports__);
  * <p>
  * Everything here that touches Blockbench or three.js needs a live Blockbench to check; the physics it drives is tested
  */
+
 
 
 
@@ -20755,7 +20820,7 @@ function loadPhysicsTab() {
     }));
     mode = new G.Mode(MODE_ID, {
         name: 'Physics',
-        icon: 'waves',
+        icon: _icons__WEBPACK_IMPORTED_MODULE_17__.PHYSICS_ICON,
         default_tool: 'move_tool',
         selectElements: false,
         category: 'navigate',
@@ -21349,7 +21414,7 @@ const CSS = `
     .strut_scene .strut_scene_name { font-weight: bold; }
     .strut_scene .strut_scene_kind { color: var(--color-subtle_text); font-size: 0.85em; }
     .strut_scene h4 { margin: 10px 0 4px 0; font-size: 0.9em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-subtle_text); }
-    .strut_scene .strut_row { display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin-bottom: 4px; background: var(--color-back); border: 1px solid var(--color-border); border-radius: 3px; }
+    .strut_scene .strut_row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; margin-bottom: 4px; background: var(--color-back); border: 1px solid var(--color-border); border-radius: 3px; }
     .strut_scene .strut_row.empty { border-style: dashed; }
     .strut_scene .strut_row.hidden_actor { opacity: 0.55; }
     .strut_scene .strut_text { flex: 1; min-width: 0; line-height: 1.25; }
@@ -21367,6 +21432,11 @@ const CSS = `
     .strut_scene .strut_wide:hover { filter: brightness(1.15); }
     .strut_scene .strut_primary { background: var(--color-accent, #3a7bd5); color: var(--color-light, #fff); }
     .strut_scene .strut_empty { color: var(--color-subtle_text); padding: 4px 2px 8px; }
+    .strut_scene .strut_physics_line { flex: 0 0 100%; display: flex; align-items: center; gap: 4px; margin-top: 2px; padding-top: 3px; border-top: 1px solid var(--color-border); min-width: 0; }
+    .strut_scene .strut_physics_line .strut_note { flex: 1; min-width: 0; }
+    .strut_scene .strut_physics_line .icon-strut_physics { font-size: 18px; }
+    .strut_scene .strut_physics_line .strut_off { opacity: 0.5; }
+    .strut_scene .strut_chip { white-space: nowrap; }
     .strut_scene .strut_footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--color-border); }
     .strut_scene .strut_status { margin-bottom: 6px; }
 `;
@@ -21474,6 +21544,13 @@ function createScenePanel(handlers) {
                 attachPhysics(row) {
                     handlers.attachPhysics(row.role);
                 },
+                detachPhysics(row) {
+                    handlers.detachPhysics(row.role);
+                    this.refresh();
+                },
+                physicsLabel(row) {
+                    return row.physicsFile || (row.hasPhysics ? 'the physics of the model' : 'no physics config');
+                },
                 toggleActorPhysics(row) {
                     handlers.toggleActorPhysics(row.role, !row.physicsOn);
                     this.refresh();
@@ -21486,7 +21563,7 @@ function createScenePanel(handlers) {
                             <div class="strut_scene_name">{{ overview.scene || 'unnamed scene' }}</div>
                             <div class="strut_scene_kind">{{ overview.templateName || 'no kind of scene' }}{{ overview.namespace ? ' · ' + overview.namespace : '' }}</div>
                         </div>
-                        <i class="material-icons strut_button" :class="{strut_on: physics}" :title="physics ? 'Physics preview is on: the physics of the characters runs on the animation (only a preview). Click to turn it off' : 'Preview the scene with the physics of the characters (only a preview, nothing is exported)'" @click="togglePhysics()">waves</i>
+                        <i class="material-icons icon-strut_physics strut_button" :class="{strut_on: physics}" :title="physics ? 'Physics preview is on: the physics of the characters runs on the animation (only a preview). Click to turn it off' : 'Preview the scene with the physics of the characters (only a preview, nothing is exported)'" @click="togglePhysics()"></i>
                         <i class="material-icons strut_button" title="A tour of making a scene" @click="tour()">help_outline</i>
                         <i class="material-icons strut_button" title="Kind of scene, name and namespace" @click="settings()">settings</i>
                     </div>
@@ -21500,12 +21577,16 @@ function createScenePanel(handlers) {
                             <div class="strut_note" :title="slot.actor ? slot.actor.skeleton : slot.description">{{ slot.actor ? slot.name + ' · ' + (slot.actor.model || slot.actor.skeleton) : (slot.description || (slot.skeleton ? 'on ' + slot.skeleton : 'nobody yet')) }}</div>
                         </div>
                         <template v-if="slot.actor">
-                            <i v-if="!slot.actor.hasPhysics" class="material-icons strut_button" title="Attach a physics config (the JSON the game reads) to preview this character with its physics" @click="attachPhysics(slot.actor)">waves</i>
-                            <i v-if="slot.actor.hasPhysics" class="material-icons strut_button" :class="{strut_on: physics && slot.actor.physicsOn}" :title="slot.actor.physicsOn ? 'This character is part of the physics preview. Click to leave it out' : 'This character is left out of the physics preview. Click to put it in'" @click="toggleActorPhysics(slot.actor)">{{ slot.actor.physicsOn ? 'waves' : 'block' }}</i>
                             <i class="material-icons strut_button" title="Show or hide" @click="toggle(slot.actor)">{{ slot.actor.visible ? 'visibility' : 'visibility_off' }}</i>
                             <i class="material-icons strut_button" title="Who this character is" @click="edit(slot.actor)">edit</i>
                             <i class="material-icons strut_button" title="Give it another model" @click="swap(slot.actor)">swap_horiz</i>
                             <i class="material-icons strut_button" title="Remove" @click="remove(slot.actor)">delete</i>
+                            <div class="strut_physics_line">
+                                <i class="material-icons icon-strut_physics strut_button" :class="{strut_on: physics && slot.actor.physicsOn, strut_off: !slot.actor.hasPhysics || !slot.actor.physicsOn}" :title="!slot.actor.hasPhysics ? 'No physics config yet' : slot.actor.physicsOn ? 'In the physics preview. Click to leave this character out' : 'Left out of the physics preview. Click to put it in'" @click="slot.actor.hasPhysics && toggleActorPhysics(slot.actor)"></i>
+                                <div class="strut_note" :title="physicsLabel(slot.actor)">Physics: {{ physicsLabel(slot.actor) }}</div>
+                                <span class="strut_chip" title="Pick a physics config file (the JSON the game reads) to preview this character with" @click="attachPhysics(slot.actor)">{{ slot.actor.hasPhysics ? 'Change...' : 'Load...' }}</span>
+                                <i v-if="slot.actor.physicsFile" class="material-icons strut_button" title="Remove the physics config" @click="detachPhysics(slot.actor)">close</i>
+                            </div>
                         </template>
                         <span v-else class="strut_wide strut_primary" @click="addCharacter(slot.id)">Add</span>
                     </div>
@@ -21514,12 +21595,16 @@ function createScenePanel(handlers) {
                             <div class="strut_title">{{ row.label }}</div>
                             <div class="strut_note" :title="row.skeleton">{{ row.model || row.skeleton }}</div>
                         </div>
-                        <i v-if="!row.hasPhysics" class="material-icons strut_button" title="Attach a physics config (the JSON the game reads) to preview this character with its physics" @click="attachPhysics(row)">waves</i>
-                        <i v-if="row.hasPhysics" class="material-icons strut_button" :class="{strut_on: physics && row.physicsOn}" :title="row.physicsOn ? 'This character is part of the physics preview. Click to leave it out' : 'This character is left out of the physics preview. Click to put it in'" @click="toggleActorPhysics(row)">{{ row.physicsOn ? 'waves' : 'block' }}</i>
                         <i class="material-icons strut_button" title="Show or hide" @click="toggle(row)">{{ row.visible ? 'visibility' : 'visibility_off' }}</i>
                         <i class="material-icons strut_button" title="Who this character is" @click="edit(row)">edit</i>
                         <i class="material-icons strut_button" title="Give it another model" @click="swap(row)">swap_horiz</i>
                         <i class="material-icons strut_button" title="Remove" @click="remove(row)">delete</i>
+                        <div class="strut_physics_line">
+                            <i class="material-icons icon-strut_physics strut_button" :class="{strut_on: physics && row.physicsOn, strut_off: !row.hasPhysics || !row.physicsOn}" :title="!row.hasPhysics ? 'No physics config yet' : row.physicsOn ? 'In the physics preview. Click to leave this character out' : 'Left out of the physics preview. Click to put it in'" @click="row.hasPhysics && toggleActorPhysics(row)"></i>
+                            <div class="strut_note" :title="physicsLabel(row)">Physics: {{ physicsLabel(row) }}</div>
+                            <span class="strut_chip" title="Pick a physics config file (the JSON the game reads) to preview this character with" @click="attachPhysics(row)">{{ row.hasPhysics ? 'Change...' : 'Load...' }}</span>
+                            <i v-if="row.physicsFile" class="material-icons strut_button" title="Remove the physics config" @click="detachPhysics(row)">close</i>
+                        </div>
                     </div>
                     <div v-if="overview.slots.length === 0 && overview.others.length === 0" class="strut_empty">Nobody yet. Add the characters this scene is animated with: their models and textures are loaded for you.</div>
                     <div>
@@ -23099,23 +23184,25 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   unloadStageUi: () => (/* binding */ unloadStageUi),
 /* harmony export */   workspaceSettingsDialog: () => (/* binding */ workspaceSettingsDialog)
 /* harmony export */ });
-/* harmony import */ var _binary_animation__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ../binary/animation */ "./ts/binary/animation.ts");
-/* harmony import */ var _binary_animationMapping__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ../binary/animationMapping */ "./ts/binary/animationMapping.ts");
+/* harmony import */ var _binary_animation__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ../binary/animation */ "./ts/binary/animation.ts");
+/* harmony import */ var _binary_animationMapping__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ../binary/animationMapping */ "./ts/binary/animationMapping.ts");
 /* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../binary/skeletonId */ "./ts/binary/skeletonId.ts");
-/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ../strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
+/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ../strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
 /* harmony import */ var _binary_model__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../binary/model */ "./ts/binary/model.ts");
 /* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ../utils */ "./ts/utils.ts");
 /* harmony import */ var _stageProject__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./stageProject */ "./ts/stage/stageProject.ts");
-/* harmony import */ var _sceneTemplate__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./sceneTemplate */ "./ts/stage/sceneTemplate.ts");
+/* harmony import */ var _sceneTemplate__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./sceneTemplate */ "./ts/stage/sceneTemplate.ts");
 /* harmony import */ var _templateRegistry__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./templateRegistry */ "./ts/stage/templateRegistry.ts");
 /* harmony import */ var _textureMatch__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./textureMatch */ "./ts/stage/textureMatch.ts");
 /* harmony import */ var _workspaceFormat__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./workspaceFormat */ "./ts/stage/workspaceFormat.ts");
 /* harmony import */ var _scenePanel__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./scenePanel */ "./ts/stage/scenePanel.ts");
+/* harmony import */ var _icons__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ../icons */ "./ts/icons.ts");
 /* harmony import */ var _scenePhysics__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./scenePhysics */ "./ts/stage/scenePhysics.ts");
 /* harmony import */ var _tour_tourManager__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ../tour/tourManager */ "./ts/tour/tourManager.ts");
 /* harmony import */ var _timelineGrouping__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./timelineGrouping */ "./ts/stage/timelineGrouping.ts");
 /* harmony import */ var _actorPresets__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./actorPresets */ "./ts/stage/actorPresets.ts");
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
 
 
 
@@ -23438,7 +23525,11 @@ function editActorDetails(meta, role) {
     new Dialog({
         id: 'strut_edit_actor_details',
         title: `Character ${role}`,
-        form: Object.assign(Object.assign(Object.assign({ skeleton: { label: 'Skeleton ID', type: 'text', value: actor.skeleton }, compatible: { label: 'Also fits', type: 'text', value: ((_a = actor.compatible) !== null && _a !== void 0 ? _a : []).join(', ') }, required: { label: 'Required', type: 'checkbox', value: actor.required !== false }, lead: { label: 'Lead role', type: 'checkbox', value: actor.lead === true }, camera: { label: 'Camera bone', type: 'text', value: (_b = actor.camera) !== null && _b !== void 0 ? _b : '' }, physicsFile: { label: 'Physics config', type: 'info', text: actor.physicsFile ? `${actor.physicsFile} (attached)` : actor.physics ? 'the physics of the model' : 'none: attach one to preview this character with its physics' }, attach: { label: 'Attach a physics config file...', type: 'checkbox', value: false, description: 'After saving, asks for the physics JSON of this character (the one the game reads), which says which bone does what, to preview the scene with' } }, (actor.physics ? { detach: { label: 'Remove the physics config', type: 'checkbox', value: false } } : {})), (actor.physics ? { physics: { label: 'Physics in the preview', type: 'checkbox', value: actor.physicsOn !== false, description: 'Simulates this character\'s own physics while the scene is previewed with its physics on (Strut Scenes: Preview Physics). Only for looking at the scene: nothing is exported' } } : {})), { remove: { label: 'Remove this character', type: 'checkbox', value: false, description: 'Takes the character, its model, its textures and its keyframes out of the scene' } }),
+        form: Object.assign(Object.assign({ skeleton: { label: 'Skeleton ID', type: 'text', value: actor.skeleton }, compatible: { label: 'Also fits', type: 'text', value: ((_a = actor.compatible) !== null && _a !== void 0 ? _a : []).join(', ') }, required: { label: 'Required', type: 'checkbox', value: actor.required !== false }, lead: { label: 'Lead role', type: 'checkbox', value: actor.lead === true }, camera: { label: 'Camera bone', type: 'text', value: (_b = actor.camera) !== null && _b !== void 0 ? _b : '' }, physicsFile: { label: 'Physics config', type: 'info', text: actor.physicsFile ? `${actor.physicsFile} (attached)` : actor.physics ? 'the physics of the model' : 'none: attach one to preview this character with its physics' }, physicsChange: {
+                label: 'Change it', type: 'select', value: 'keep',
+                options: Object.assign({ keep: actor.physics ? 'Keep it' : 'Leave it', load: actor.physics ? 'Load another file...' : 'Load a file...' }, (actor.physicsFile ? { remove: 'Remove it' } : {})),
+                description: 'A physics config is the JSON the game reads for this character, which says which bone does what, to preview the scene with. Loading asks for the file once this is saved',
+            } }, (actor.physics ? { physics: { label: 'Physics in the preview', type: 'checkbox', value: actor.physicsOn !== false, description: 'Simulates this character\'s own physics while the scene is previewed with its physics on (Strut Scenes: Preview Physics). Only for looking at the scene: nothing is exported' } } : {})), { remove: { label: 'Remove this character', type: 'checkbox', value: false, description: 'Takes the character, its model, its textures and its keyframes out of the scene' } }),
         onConfirm(form) {
             if (form.remove) {
                 (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.removeActor)(role);
@@ -23456,9 +23547,9 @@ function editActorDetails(meta, role) {
             (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.writeMeta)(meta);
             if (actor.physics)
                 (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.setActorPhysics)(role, form.physics !== false);
-            if (form.detach)
+            if (form.physicsChange === 'remove')
                 (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.detachActorPhysics)(role);
-            if (form.attach)
+            if (form.physicsChange === 'load')
                 setTimeout(() => attachPhysicsDialog(role), 0);
         },
     }).show();
@@ -23688,6 +23779,7 @@ function loadStageUi() {
         togglePhysicsPreview: () => (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.setPhysicsPreview)(!(0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.physicsPreviewOn)()),
         toggleActorPhysics: (role, on) => (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.setActorPhysics)(role, on),
         attachPhysics: attachPhysicsDialog,
+        detachPhysics: _scenePhysics__WEBPACK_IMPORTED_MODULE_5__.detachActorPhysics,
     });
     (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.loadScenePhysics)();
 }
@@ -23779,7 +23871,7 @@ function createStageMenuItems() {
             }),
             menuCategory: 'view',
         },
-        item('strut_workspace_physics_preview', 'Strut Scenes: Preview Physics', 'waves', 'Shows or hides the physics of the characters (their own, from their models) on the scene\'s animation, to see how it changes the scene. Only a preview: nothing is exported. Shows the game\'s bed from the Pack Creator link as something the physics collides with', () => (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.setPhysicsPreview)(!(0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.physicsPreviewOn)())),
+        item('strut_workspace_physics_preview', 'Strut Scenes: Preview Physics', _icons__WEBPACK_IMPORTED_MODULE_12__.PHYSICS_ICON, 'Shows or hides the physics of the characters (their own, from their models) on the scene\'s animation, to see how it changes the scene. Only a preview: nothing is exported. Shows the game\'s bed from the Pack Creator link as something the physics collides with', () => (0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.setPhysicsPreview)(!(0,_scenePhysics__WEBPACK_IMPORTED_MODULE_5__.physicsPreviewOn)())),
         item('strut_workspace_check', 'Strut Scenes: Check the Scene', 'fact_check', 'Check the scene for what would stop an export or make it wrong', checkWorkspace),
         {
             action: new Action('strut_workspace_export', {
@@ -23844,7 +23936,7 @@ async function importScene(data) {
         await _templateRegistry__WEBPACK_IMPORTED_MODULE_6__.registry.refreshFolders(storage());
         const wanted = typeof ((_b = layout.settings) === null || _b === void 0 ? void 0 : _b.type) === 'string' ? layout.settings.type : '';
         const known = wanted === '' ? undefined : _templateRegistry__WEBPACK_IMPORTED_MODULE_6__.registry.list().map(entry => entry.template).find(template => { var _a; return ((_a = template.settings) === null || _a === void 0 ? void 0 : _a.type) === wanted || template.id.endsWith(`:${wanted}`); });
-        const kind = known !== null && known !== void 0 ? known : (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_12__.parseTemplateList)([{ id: `import:${data.scene}`, name: data.scene, group: 'Opened', description: 'A scene opened from its layout', roles, clips: { naming: 'animation.{scene}.{phase}', freeClips: true } }], 'import').templates[0];
+        const kind = known !== null && known !== void 0 ? known : (0,_sceneTemplate__WEBPACK_IMPORTED_MODULE_13__.parseTemplateList)([{ id: `import:${data.scene}`, name: data.scene, group: 'Opened', description: 'A scene opened from its layout', roles, clips: { naming: 'animation.{scene}.{phase}', freeClips: true } }], 'import').templates[0];
         if (kind) {
             const opened = (0,_stageProject__WEBPACK_IMPORTED_MODULE_2__.metaOrNew)(data.scene, namespace);
             opened.template = kind;
@@ -23876,15 +23968,15 @@ async function importScene(data) {
             if (!actor.animation)
                 continue;
             const group = groups.get(actor.role);
-            const raw = (0,_binary_animation__WEBPACK_IMPORTED_MODULE_13__.decodeAnimation)(bytesOfBase64(actor.animation.b64), actor.animation.name);
+            const raw = (0,_binary_animation__WEBPACK_IMPORTED_MODULE_14__.decodeAnimation)(bytesOfBase64(actor.animation.b64), actor.animation.name);
             for (const clip of raw.clips) {
                 let animation = made.get(clip.name);
                 if (!animation) {
-                    animation = new Animation({ name: clip.name, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_14__.loopModeToLive)(clip.loop), length: clip.duration }).add();
+                    animation = new Animation({ name: clip.name, loop: (0,_binary_animationMapping__WEBPACK_IMPORTED_MODULE_15__.loopModeToLive)(clip.loop), length: clip.duration }).add();
                     made.set(clip.name, animation);
-                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_15__.buildEffectsFromEvents)(animation, clip.events);
+                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_16__.buildEffectsFromEvents)(animation, clip.events);
                 }
-                (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_15__.addChannelsToAnimation)(animation, clip, group);
+                (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_16__.addChannelsToAnimation)(animation, clip, group);
                 (_f = animation.calculateSnappingFromKeyframes) === null || _f === void 0 ? void 0 : _f.call(animation);
             }
         }
@@ -26839,23 +26931,25 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! semver/functions/satisfies */ "./node_modules/semver/functions/satisfies.js");
 /* harmony import */ var semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default = /*#__PURE__*/__webpack_require__.n(semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1__);
 /* harmony import */ var _package_json__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../package.json */ "./package.json");
-/* harmony import */ var _animationUi__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./animationUi */ "./ts/animationUi.ts");
-/* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
-/* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./utils */ "./ts/utils.ts");
-/* harmony import */ var _keyframe__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./keyframe */ "./ts/keyframe.ts");
-/* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
-/* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./strutCodec */ "./ts/strutCodec.ts");
-/* harmony import */ var _armourUi__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./armourUi */ "./ts/armourUi.ts");
-/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
-/* harmony import */ var _strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./strutJsonAnimationCodec */ "./ts/strutJsonAnimationCodec.ts");
-/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
-/* harmony import */ var _events__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./events */ "./ts/events.ts");
-/* harmony import */ var _physicsUi__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./physicsUi */ "./ts/physicsUi.ts");
-/* harmony import */ var _physicsTab__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./physicsTab */ "./ts/physicsTab.ts");
-/* harmony import */ var _armaturePasteFix__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./armaturePasteFix */ "./ts/armaturePasteFix.ts");
-/* harmony import */ var _uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./uvBoxSelectFix */ "./ts/uvBoxSelectFix.ts");
-/* harmony import */ var _stage_stageUi__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./stage/stageUi */ "./ts/stage/stageUi.ts");
-/* harmony import */ var _tour_tourManager__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./tour/tourManager */ "./ts/tour/tourManager.ts");
+/* harmony import */ var _animationUi__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./animationUi */ "./ts/animationUi.ts");
+/* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
+/* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./utils */ "./ts/utils.ts");
+/* harmony import */ var _keyframe__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./keyframe */ "./ts/keyframe.ts");
+/* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
+/* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./strutCodec */ "./ts/strutCodec.ts");
+/* harmony import */ var _armourUi__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./armourUi */ "./ts/armourUi.ts");
+/* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
+/* harmony import */ var _strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./strutJsonAnimationCodec */ "./ts/strutJsonAnimationCodec.ts");
+/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
+/* harmony import */ var _events__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./events */ "./ts/events.ts");
+/* harmony import */ var _physicsUi__WEBPACK_IMPORTED_MODULE_20__ = __webpack_require__(/*! ./physicsUi */ "./ts/physicsUi.ts");
+/* harmony import */ var _icons__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./icons */ "./ts/icons.ts");
+/* harmony import */ var _physicsTab__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./physicsTab */ "./ts/physicsTab.ts");
+/* harmony import */ var _armaturePasteFix__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./armaturePasteFix */ "./ts/armaturePasteFix.ts");
+/* harmony import */ var _uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./uvBoxSelectFix */ "./ts/uvBoxSelectFix.ts");
+/* harmony import */ var _stage_stageUi__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./stage/stageUi */ "./ts/stage/stageUi.ts");
+/* harmony import */ var _tour_tourManager__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./tour/tourManager */ "./ts/tour/tourManager.ts");
+
 
 
 
@@ -26894,23 +26988,24 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
         await_loading: true,
         onload() {
             Blockbench.addCSS(css);
-            (0,_events__WEBPACK_IMPORTED_MODULE_3__.addEventListeners)();
-            (0,_animationUi__WEBPACK_IMPORTED_MODULE_4__.loadAnimationUI)();
-            (0,_keyframe__WEBPACK_IMPORTED_MODULE_5__.loadKeyframeOverrides)();
-            (0,_physicsTab__WEBPACK_IMPORTED_MODULE_6__.loadPhysicsTab)();
-            (0,_armaturePasteFix__WEBPACK_IMPORTED_MODULE_7__.loadArmaturePasteFix)();
-            (0,_uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_8__.loadUvBoxSelectFix)();
-            (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.loadStageUi)();
-            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_10__.loadTours)({ startPracticeScene: _stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.startPracticeScene });
+            (0,_icons__WEBPACK_IMPORTED_MODULE_3__.loadIcons)();
+            (0,_events__WEBPACK_IMPORTED_MODULE_4__.addEventListeners)();
+            (0,_animationUi__WEBPACK_IMPORTED_MODULE_5__.loadAnimationUI)();
+            (0,_keyframe__WEBPACK_IMPORTED_MODULE_6__.loadKeyframeOverrides)();
+            (0,_physicsTab__WEBPACK_IMPORTED_MODULE_7__.loadPhysicsTab)();
+            (0,_armaturePasteFix__WEBPACK_IMPORTED_MODULE_8__.loadArmaturePasteFix)();
+            (0,_uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_9__.loadUvBoxSelectFix)();
+            (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.loadStageUi)();
+            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.loadTours)({ startPracticeScene: _stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.startPracticeScene });
             // Fixes GeckoLib .animation.json import - live-verified that Blockbench's own "Import
             // Animations" panel button dispatches through AnimationCodec.getCodec(), which falls
             // back to Blockbench's generic, GeckoLib-unaware `bedrock` codec whenever a format (like
             // Strut, until now) has none of its own. See strutJsonAnimationCodec.ts's own top
             // comment for the full investigation
-            _codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec = (0,_strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_12__.createStrutJsonAnimationCodec)();
+            _codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec = (0,_strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_13__.createStrutJsonAnimationCodec)();
             pluginSettings = createPluginSettings();
-            pluginProperties = [...createPluginProperties(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_13__.createArmourProperties)()];
-            pluginMenuItems = [...createPluginMenuItems(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_13__.createArmourMenuItems)(), ...(0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.createStageMenuItems)(), ...(0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_10__.createTourMenuItems)()];
+            pluginProperties = [...createPluginProperties(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_14__.createArmourProperties)()];
+            pluginMenuItems = [...createPluginMenuItems(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_14__.createArmourMenuItems)(), ...(0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.createStageMenuItems)(), ...(0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.createTourMenuItems)()];
             for (const menuItem of pluginMenuItems) {
                 MenuBar.addAction(menuItem.action, menuItem.menuCategory);
             }
@@ -26926,20 +27021,21 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             for (const menuItem of pluginMenuItems) {
                 menuItem.action.delete();
             }
-            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_10__.unloadTours)();
-            (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_9__.unloadStageUi)();
-            (0,_uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_8__.unloadUvBoxSelectFix)();
-            (0,_armaturePasteFix__WEBPACK_IMPORTED_MODULE_7__.unloadArmaturePasteFix)();
-            (0,_physicsTab__WEBPACK_IMPORTED_MODULE_6__.unloadPhysicsTab)();
-            (0,_keyframe__WEBPACK_IMPORTED_MODULE_5__.unloadKeyframeOverrides)();
-            (0,_animationUi__WEBPACK_IMPORTED_MODULE_4__.unloadAnimationUI)();
-            (0,_events__WEBPACK_IMPORTED_MODULE_3__.removeEventListeners)();
-            if (_codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec) {
-                delete AnimationCodec.codecs[_codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec.id];
-                _codec__WEBPACK_IMPORTED_MODULE_11__.format.animation_codec = undefined;
+            (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.unloadTours)();
+            (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.unloadStageUi)();
+            (0,_uvBoxSelectFix__WEBPACK_IMPORTED_MODULE_9__.unloadUvBoxSelectFix)();
+            (0,_armaturePasteFix__WEBPACK_IMPORTED_MODULE_8__.unloadArmaturePasteFix)();
+            (0,_physicsTab__WEBPACK_IMPORTED_MODULE_7__.unloadPhysicsTab)();
+            (0,_keyframe__WEBPACK_IMPORTED_MODULE_6__.unloadKeyframeOverrides)();
+            (0,_animationUi__WEBPACK_IMPORTED_MODULE_5__.unloadAnimationUI)();
+            (0,_events__WEBPACK_IMPORTED_MODULE_4__.removeEventListeners)();
+            (0,_icons__WEBPACK_IMPORTED_MODULE_3__.unloadIcons)();
+            if (_codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec) {
+                delete AnimationCodec.codecs[_codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec.id];
+                _codec__WEBPACK_IMPORTED_MODULE_12__.format.animation_codec = undefined;
             }
-            _codec__WEBPACK_IMPORTED_MODULE_11__.format.delete();
-            delete Formats[_constants__WEBPACK_IMPORTED_MODULE_14__.LEGACY_MODEL_ID];
+            _codec__WEBPACK_IMPORTED_MODULE_12__.format.delete();
+            delete Formats[_constants__WEBPACK_IMPORTED_MODULE_15__.LEGACY_MODEL_ID];
             console.clear();
         },
     }));
@@ -26951,31 +27047,31 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
  */
 function createPluginSettings() {
     return [
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_AUTO_PARTICLE_TEXTURE, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_AUTO_PARTICLE_TEXTURE, {
             value: true,
             category: "export",
             name: "Auto-compute block/item particle texture",
             description: "Attempt to auto-compute the particle texture for a Strut block/item model if one isn't already specified when exporting the display settings json"
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.BAKE_IN_BEZIER_KEYFRAMES, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.BAKE_IN_BEZIER_KEYFRAMES, {
             value: false,
             category: "export",
             name: "Bake in bezier keyframes",
             description: "When true Blockbench makes a ton of linear keyframes to form the illusion of a bezier easing, rather than properly setting the easing to bezier."
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_ALWAYS_SHOW_DISPLAY, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_ALWAYS_SHOW_DISPLAY, {
             value: false,
             category: "edit",
             name: "Always show display tab",
             description: "Force the Display tab to always show, even when not an Item type model"
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_REMEMBER_EXPORT_LOCATIONS, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_REMEMBER_EXPORT_LOCATIONS, {
             value: true,
             category: "export",
             name: "Remember file export locations",
             description: "Remember where you export model/display/animation files to for re-use. Stores the file paths in the bbmodel project file."
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Setting(_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_DEFAULT_MODID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Setting(_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_DEFAULT_MODID, {
             // The below is absolutely disgusting, but I have no choice because this is a bug in Blockbench's API
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
             // @ts-ignore
@@ -27001,66 +27097,66 @@ function createPluginSettings() {
  */
 function createPluginProperties() {
     return [
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_MODID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_MODID, {
             label: "Mod ID",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             values: [],
-            merge_validation: _utils__WEBPACK_IMPORTED_MODULE_15__.isValidNamespace
+            merge_validation: _utils__WEBPACK_IMPORTED_MODULE_16__.isValidNamespace
         }), property => {
             property['placeholder'] = 'my_modid';
             property['description'] = 'The modid of the mod this model is for';
             property.getDefault = function () {
-                return String(settings[_constants__WEBPACK_IMPORTED_MODULE_14__.SETTING_DEFAULT_MODID].value);
+                return String(settings[_constants__WEBPACK_IMPORTED_MODULE_15__.SETTING_DEFAULT_MODID].value);
             };
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "enum", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_MODEL_TYPE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "enum", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_MODEL_TYPE, {
             label: "Model Type",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             exposed: false,
-            options: _constants__WEBPACK_IMPORTED_MODULE_14__.GeckoModelType,
-            values: Object.values(_constants__WEBPACK_IMPORTED_MODULE_14__.GeckoModelType)
+            options: _constants__WEBPACK_IMPORTED_MODULE_15__.GeckoModelType,
+            values: Object.values(_constants__WEBPACK_IMPORTED_MODULE_15__.GeckoModelType)
         }), property => {
             property['description'] = 'The type of Strut object this model is for. Leave as the default value if unsure';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_SKELETON_ID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_SKELETON_ID, {
             label: "Skeleton ID",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             values: [],
-            merge_validation: (id) => id === '' || (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_16__.isValidSkeletonId)(id)
+            merge_validation: (id) => id === '' || (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_17__.isValidSkeletonId)(id)
         }), property => {
             property['placeholder'] = 'my_modid:creature';
             property['description'] = 'The rig this model is built on. A scene only lets a model fill a role made for its skeleton ID, and animations exported from this project carry it. Leave empty if the model is not used in scenes';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_STAGE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_STAGE, {
             label: "Strut Workspace",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_WORKSPACE_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_WORKSPACE_ID]
             },
             exposed: false,
             values: []
         }), property => {
             property['description'] = 'The workspace data of the project as JSON (use the Workspace actions under Tools)';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_PHYSICS, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_PHYSICS, {
             label: "Strut Physics",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             exposed: false,
             values: []
         }), property => {
             property['description'] = 'The physics of the model as JSON (edit it under Tools, Strut Physics)';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_15__.make)(new Property(ModelProject, "instance", _constants__WEBPACK_IMPORTED_MODULE_14__.PROPERTY_FILEPATH_CACHE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_16__.make)(new Property(ModelProject, "instance", _constants__WEBPACK_IMPORTED_MODULE_15__.PROPERTY_FILEPATH_CACHE, {
             label: "Strut Filepath Cache",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_14__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_15__.STRUT_MODEL_ID]
             },
             exposed: false,
             values: []
@@ -27085,9 +27181,9 @@ function createPluginMenuItems() {
                 icon: "save",
                 description: "Export your model geometry as a .strutmodel binary file for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_17__.exportBinaryModel)();
+                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_18__.exportBinaryModel)();
                 },
             }),
             menuCategory: 'file.export'
@@ -27098,9 +27194,9 @@ function createPluginMenuItems() {
                 icon: "shield",
                 description: "Select the bones (groups) that hold an armour piece in the outliner first, then pick its slot: exports only their geometry, on top of the bones above them, so it is worn by bone name.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_armourUi__WEBPACK_IMPORTED_MODULE_13__.exportSelectedSlot)();
+                    (0,_armourUi__WEBPACK_IMPORTED_MODULE_14__.exportSelectedSlot)();
                 },
             }),
             menuCategory: 'file.export'
@@ -27114,7 +27210,7 @@ function createPluginMenuItems() {
                 description: "Open a .strutmodel binary file as a new Strut project.",
                 category: "file",
                 click: function () {
-                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_17__.importBinaryModel)();
+                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_18__.importBinaryModel)();
                 },
             }),
             menuCategory: 'file.import'
@@ -27125,8 +27221,8 @@ function createPluginMenuItems() {
                 icon: "icon-bb_interface",
                 description: "Export your item/block display settings for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)() && (0,_utils__WEBPACK_IMPORTED_MODULE_15__.hasModelDisplaySettings)(),
-                click: _codec__WEBPACK_IMPORTED_MODULE_11__.buildDisplaySettingsJson,
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)() && (0,_utils__WEBPACK_IMPORTED_MODULE_16__.hasModelDisplaySettings)(),
+                click: _codec__WEBPACK_IMPORTED_MODULE_12__.buildDisplaySettingsJson,
             }),
             menuCategory: 'file.export'
         },
@@ -27149,9 +27245,9 @@ function createPluginMenuItems() {
                 icon: "save",
                 description: "Export your model animations as a .strutanim binary file for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)() && !(0,_utils__WEBPACK_IMPORTED_MODULE_15__.isEmpty)(AnimationItem.all),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)() && !(0,_utils__WEBPACK_IMPORTED_MODULE_16__.isEmpty)(AnimationItem.all),
                 click: function () {
-                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_18__.exportBinaryAnimations)();
+                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_19__.exportBinaryAnimations)();
                 },
             }),
             menuCategory: 'file.export'
@@ -27159,12 +27255,12 @@ function createPluginMenuItems() {
         {
             action: new Action("strut_physics_settings", {
                 name: "Physics as JSON (advanced)...",
-                icon: "waves",
+                icon: _icons__WEBPACK_IMPORTED_MODULE_3__.PHYSICS_ICON,
                 description: "Edit the model's physics as JSON, check it and preview the response curves. The Physics tab is the visual way.",
                 category: "edit",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_physicsUi__WEBPACK_IMPORTED_MODULE_19__.openPhysicsDialog)();
+                    (0,_physicsUi__WEBPACK_IMPORTED_MODULE_20__.openPhysicsDialog)();
                 },
             }),
             menuCategory: 'tools'
@@ -27177,9 +27273,9 @@ function createPluginMenuItems() {
                 icon: "movie",
                 description: "Import a .strutanim binary file's animations into the current project.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_15__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_16__.isStrutModelProject)(),
                 click: function () {
-                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_18__.importBinaryAnimations)();
+                    (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_19__.importBinaryAnimations)();
                 },
             }),
             menuCategory: 'file.import'

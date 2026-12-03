@@ -7,6 +7,7 @@
  * <p>
  * Everything here that touches Blockbench or three.js needs a live Blockbench to check; the physics it drives is tested
  */
+import { PHYSICS_ICON } from './icons';
 import { PROPERTY_PHYSICS } from './constants';
 import { AutoBone, AutoMode, ColliderSpec, DEFAULT_AUTO, generateAutoColliders, isRelated } from './physics/autoColliders';
 import { buildBoneSdf, MeshSdf } from './physics/meshSdf';
@@ -2548,7 +2549,7 @@ export function loadPhysicsTab(): void {
 
     mode = new G.Mode(MODE_ID, {
         name: 'Physics',
-        icon: 'waves',
+        icon: PHYSICS_ICON,
         default_tool: 'move_tool',
         selectElements: false,
         category: 'navigate',

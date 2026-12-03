@@ -20,6 +20,7 @@ import {
 } from "./constants";
 import {addEventListeners, removeEventListeners} from "./events";
 import {openPhysicsDialog} from './physicsUi';
+import {loadIcons, PHYSICS_ICON, unloadIcons} from './icons';
 import {loadPhysicsTab, unloadPhysicsTab} from './physicsTab';
 import {loadArmaturePasteFix, unloadArmaturePasteFix} from './armaturePasteFix';
 import {loadUvBoxSelectFix, unloadUvBoxSelectFix} from './uvBoxSelectFix';
@@ -52,6 +53,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
         await_loading: true,
         onload() {
           Blockbench.addCSS(css);
+          loadIcons();
 
           addEventListeners();
           loadAnimationUI();
@@ -100,6 +102,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
           unloadKeyframeOverrides();
           unloadAnimationUI();
           removeEventListeners()
+          unloadIcons();
 
           if (format.animation_codec) {
             delete (AnimationCodec as any).codecs[(format.animation_codec as any).id];
@@ -354,7 +357,7 @@ function createPluginMenuItems(): { action: Action, menuCategory: string }[] {
     {
       action: new Action("strut_physics_settings", {
         name: "Physics as JSON (advanced)...",
-        icon: "waves",
+        icon: PHYSICS_ICON,
         description: "Edit the model's physics as JSON, check it and preview the response curves. The Physics tab is the visual way.",
         category: "edit",
         condition: () => isStrutModelProject(),

@@ -30,8 +30,10 @@ export interface ScenePanelHandlers {
     physicsStatus(): string;
     togglePhysicsPreview(): void;
     toggleActorPhysics(role: string, on: boolean): void;
-    /** Asks for a physics config file for the role */
+    /** Asks for a physics config file for the role (the one it has is replaced) */
     attachPhysics(role: string): void;
+    /** Takes the attached physics config off the role */
+    detachPhysics(role: string): void;
 }
 
 let panel: any = null;
@@ -44,7 +46,7 @@ const CSS = `
     .strut_scene .strut_scene_name { font-weight: bold; }
     .strut_scene .strut_scene_kind { color: var(--color-subtle_text); font-size: 0.85em; }
     .strut_scene h4 { margin: 10px 0 4px 0; font-size: 0.9em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-subtle_text); }
-    .strut_scene .strut_row { display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin-bottom: 4px; background: var(--color-back); border: 1px solid var(--color-border); border-radius: 3px; }
+    .strut_scene .strut_row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; margin-bottom: 4px; background: var(--color-back); border: 1px solid var(--color-border); border-radius: 3px; }
     .strut_scene .strut_row.empty { border-style: dashed; }
     .strut_scene .strut_row.hidden_actor { opacity: 0.55; }
     .strut_scene .strut_text { flex: 1; min-width: 0; line-height: 1.25; }
@@ -62,6 +64,11 @@ const CSS = `
     .strut_scene .strut_wide:hover { filter: brightness(1.15); }
     .strut_scene .strut_primary { background: var(--color-accent, #3a7bd5); color: var(--color-light, #fff); }
     .strut_scene .strut_empty { color: var(--color-subtle_text); padding: 4px 2px 8px; }
+    .strut_scene .strut_physics_line { flex: 0 0 100%; display: flex; align-items: center; gap: 4px; margin-top: 2px; padding-top: 3px; border-top: 1px solid var(--color-border); min-width: 0; }
+    .strut_scene .strut_physics_line .strut_note { flex: 1; min-width: 0; }
+    .strut_scene .strut_physics_line .icon-strut_physics { font-size: 18px; }
+    .strut_scene .strut_physics_line .strut_off { opacity: 0.5; }
+    .strut_scene .strut_chip { white-space: nowrap; }
     .strut_scene .strut_footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--color-border); }
     .strut_scene .strut_status { margin-bottom: 6px; }
 `;
@@ -176,6 +183,13 @@ export function createScenePanel(handlers: ScenePanelHandlers): void {
                 attachPhysics(row: ActorRow) {
                     handlers.attachPhysics(row.role);
                 },
+                detachPhysics(this: any, row: ActorRow) {
+                    handlers.detachPhysics(row.role);
+                    this.refresh();
+                },
+                physicsLabel(row: ActorRow): string {
+                    return row.physicsFile || (row.hasPhysics ? 'the physics of the model' : 'no physics config');
+                },
                 toggleActorPhysics(this: any, row: ActorRow) {
                     handlers.toggleActorPhysics(row.role, !row.physicsOn);
                     this.refresh();
@@ -188,7 +202,7 @@ export function createScenePanel(handlers: ScenePanelHandlers): void {
                             <div class="strut_scene_name">{{ overview.scene || 'unnamed scene' }}</div>
                             <div class="strut_scene_kind">{{ overview.templateName || 'no kind of scene' }}{{ overview.namespace ? ' · ' + overview.namespace : '' }}</div>
                         </div>
-                        <i class="material-icons strut_button" :class="{strut_on: physics}" :title="physics ? 'Physics preview is on: the physics of the characters runs on the animation (only a preview). Click to turn it off' : 'Preview the scene with the physics of the characters (only a preview, nothing is exported)'" @click="togglePhysics()">waves</i>
+                        <i class="material-icons icon-strut_physics strut_button" :class="{strut_on: physics}" :title="physics ? 'Physics preview is on: the physics of the characters runs on the animation (only a preview). Click to turn it off' : 'Preview the scene with the physics of the characters (only a preview, nothing is exported)'" @click="togglePhysics()"></i>
                         <i class="material-icons strut_button" title="A tour of making a scene" @click="tour()">help_outline</i>
                         <i class="material-icons strut_button" title="Kind of scene, name and namespace" @click="settings()">settings</i>
                     </div>
@@ -202,12 +216,16 @@ export function createScenePanel(handlers: ScenePanelHandlers): void {
                             <div class="strut_note" :title="slot.actor ? slot.actor.skeleton : slot.description">{{ slot.actor ? slot.name + ' · ' + (slot.actor.model || slot.actor.skeleton) : (slot.description || (slot.skeleton ? 'on ' + slot.skeleton : 'nobody yet')) }}</div>
                         </div>
                         <template v-if="slot.actor">
-                            <i v-if="!slot.actor.hasPhysics" class="material-icons strut_button" title="Attach a physics config (the JSON the game reads) to preview this character with its physics" @click="attachPhysics(slot.actor)">waves</i>
-                            <i v-if="slot.actor.hasPhysics" class="material-icons strut_button" :class="{strut_on: physics && slot.actor.physicsOn}" :title="slot.actor.physicsOn ? 'This character is part of the physics preview. Click to leave it out' : 'This character is left out of the physics preview. Click to put it in'" @click="toggleActorPhysics(slot.actor)">{{ slot.actor.physicsOn ? 'waves' : 'block' }}</i>
                             <i class="material-icons strut_button" title="Show or hide" @click="toggle(slot.actor)">{{ slot.actor.visible ? 'visibility' : 'visibility_off' }}</i>
                             <i class="material-icons strut_button" title="Who this character is" @click="edit(slot.actor)">edit</i>
                             <i class="material-icons strut_button" title="Give it another model" @click="swap(slot.actor)">swap_horiz</i>
                             <i class="material-icons strut_button" title="Remove" @click="remove(slot.actor)">delete</i>
+                            <div class="strut_physics_line">
+                                <i class="material-icons icon-strut_physics strut_button" :class="{strut_on: physics && slot.actor.physicsOn, strut_off: !slot.actor.hasPhysics || !slot.actor.physicsOn}" :title="!slot.actor.hasPhysics ? 'No physics config yet' : slot.actor.physicsOn ? 'In the physics preview. Click to leave this character out' : 'Left out of the physics preview. Click to put it in'" @click="slot.actor.hasPhysics && toggleActorPhysics(slot.actor)"></i>
+                                <div class="strut_note" :title="physicsLabel(slot.actor)">Physics: {{ physicsLabel(slot.actor) }}</div>
+                                <span class="strut_chip" title="Pick a physics config file (the JSON the game reads) to preview this character with" @click="attachPhysics(slot.actor)">{{ slot.actor.hasPhysics ? 'Change...' : 'Load...' }}</span>
+                                <i v-if="slot.actor.physicsFile" class="material-icons strut_button" title="Remove the physics config" @click="detachPhysics(slot.actor)">close</i>
+                            </div>
                         </template>
                         <span v-else class="strut_wide strut_primary" @click="addCharacter(slot.id)">Add</span>
                     </div>
@@ -216,12 +234,16 @@ export function createScenePanel(handlers: ScenePanelHandlers): void {
                             <div class="strut_title">{{ row.label }}</div>
                             <div class="strut_note" :title="row.skeleton">{{ row.model || row.skeleton }}</div>
                         </div>
-                        <i v-if="!row.hasPhysics" class="material-icons strut_button" title="Attach a physics config (the JSON the game reads) to preview this character with its physics" @click="attachPhysics(row)">waves</i>
-                        <i v-if="row.hasPhysics" class="material-icons strut_button" :class="{strut_on: physics && row.physicsOn}" :title="row.physicsOn ? 'This character is part of the physics preview. Click to leave it out' : 'This character is left out of the physics preview. Click to put it in'" @click="toggleActorPhysics(row)">{{ row.physicsOn ? 'waves' : 'block' }}</i>
                         <i class="material-icons strut_button" title="Show or hide" @click="toggle(row)">{{ row.visible ? 'visibility' : 'visibility_off' }}</i>
                         <i class="material-icons strut_button" title="Who this character is" @click="edit(row)">edit</i>
                         <i class="material-icons strut_button" title="Give it another model" @click="swap(row)">swap_horiz</i>
                         <i class="material-icons strut_button" title="Remove" @click="remove(row)">delete</i>
+                        <div class="strut_physics_line">
+                            <i class="material-icons icon-strut_physics strut_button" :class="{strut_on: physics && row.physicsOn, strut_off: !row.hasPhysics || !row.physicsOn}" :title="!row.hasPhysics ? 'No physics config yet' : row.physicsOn ? 'In the physics preview. Click to leave this character out' : 'Left out of the physics preview. Click to put it in'" @click="row.hasPhysics && toggleActorPhysics(row)"></i>
+                            <div class="strut_note" :title="physicsLabel(row)">Physics: {{ physicsLabel(row) }}</div>
+                            <span class="strut_chip" title="Pick a physics config file (the JSON the game reads) to preview this character with" @click="attachPhysics(row)">{{ row.hasPhysics ? 'Change...' : 'Load...' }}</span>
+                            <i v-if="row.physicsFile" class="material-icons strut_button" title="Remove the physics config" @click="detachPhysics(row)">close</i>
+                        </div>
                     </div>
                     <div v-if="overview.slots.length === 0 && overview.others.length === 0" class="strut_empty">Nobody yet. Add the characters this scene is animated with: their models and textures are loaded for you.</div>
                     <div>
