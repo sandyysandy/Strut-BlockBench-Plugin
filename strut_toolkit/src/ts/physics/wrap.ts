@@ -412,6 +412,8 @@ export function easeOffset(offset: V3, target: V3, params: WrapParams, seconds: 
 export class WrapSolver {
     private readonly offsets = new Map<string, V3>();
     private readonly drags = new Map<string, WrapDrag>();
+    /** The time of the last step, which the next is measured from (the game's {@code wrapSeconds}) */
+    private last = Number.NaN;
 
     constructor(private readonly wraps: ReadonlyMap<string, WrapParams>) {}
 
@@ -438,6 +440,7 @@ export class WrapSolver {
     reset(): void {
         this.offsets.clear();
         this.drags.clear();
+        this.last = Number.NaN;
     }
 
     /**
@@ -445,9 +448,15 @@ export class WrapSolver {
      *
      * @param positions Where each armature bone is, as the animation has it (blocks)
      * @param shapes By layer, the shapes of the other bodies
+     * @param now The time now, seconds (the animation's): a step eases and drags by the time since the last, as the game does, at most a tenth of a second and
+     *            nothing for the first step or one back in time
      * @param weights A scale on each wrap's weight, by wrap name (1 when missing)
      */
-    step(positions: ReadonlyMap<string, V3>, shapes: (layer: string) => readonly Placed[], seconds: number, weights?: ReadonlyMap<string, number>): void {
+    step(positions: ReadonlyMap<string, V3>, shapes: (layer: string) => readonly Placed[], now: number, weights?: ReadonlyMap<string, number>): void {
+        const seconds = Number.isNaN(this.last) ? 0 : Math.max(0, Math.min(0.1, now - this.last));
+
+        this.last = now;
+
         const total = new Map<string, V3>();
 
         for (const [name, params] of this.wraps) {

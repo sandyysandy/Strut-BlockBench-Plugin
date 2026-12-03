@@ -17584,6 +17584,8 @@ class WrapSolver {
         this.wraps = wraps;
         this.offsets = new Map();
         this.drags = new Map();
+        /** The time of the last step, which the next is measured from (the game's {@code wrapSeconds}) */
+        this.last = Number.NaN;
     }
     get size() {
         return this.wraps.size;
@@ -17604,16 +17606,21 @@ class WrapSolver {
     reset() {
         this.offsets.clear();
         this.drags.clear();
+        this.last = Number.NaN;
     }
     /**
      * One step: every wrapped bone's offset eased toward the push the shapes call for
      *
      * @param positions Where each armature bone is, as the animation has it (blocks)
      * @param shapes By layer, the shapes of the other bodies
+     * @param now The time now, seconds (the animation's): a step eases and drags by the time since the last, as the game does, at most a tenth of a second and
+     *            nothing for the first step or one back in time
      * @param weights A scale on each wrap's weight, by wrap name (1 when missing)
      */
-    step(positions, shapes, seconds, weights) {
+    step(positions, shapes, now, weights) {
         var _a, _b;
+        const seconds = Number.isNaN(this.last) ? 0 : Math.max(0, Math.min(0.1, now - this.last));
+        this.last = now;
         const total = new Map();
         for (const [name, params] of this.wraps) {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));

@@ -120,15 +120,52 @@ describe('WrapSolver', () => {
         const solver = new WrapSolver(new Map([['lips', readWrap({ bones: ['L', 'R'], margin: 0.002, maxMove: 0.05 })]]));
         const positions = new Map<string, V3>([['L', [0.0066, 0, 0]], ['R', [-0.0066, 0, 0]]]);
 
-        for (let i = 0; i < 90; i++) solver.step(positions, layer => (layer === 'other' ? [rod(0.03)] : []), 1 / 60);
+        for (let i = 0; i < 90; i++) solver.step(positions, layer => (layer === 'other' ? [rod(0.03)] : []), i / 60);
 
         // each lies on the 0.03 body: it moves 0.03 + 0.002 - 0.0066
         expect(solver.offset('L')[0]).toBeCloseTo(0.0254, 3);
         expect(solver.offset('R')[0]).toBeCloseTo(-0.0254, 3);
 
-        for (let i = 0; i < 240; i++) solver.step(positions, () => [], 1 / 60);
+        for (let i = 90; i < 330; i++) solver.step(positions, () => [], i / 60);
 
         expect(solver.offset('L')[0]).toBeCloseTo(0, 4);
+    });
+
+    it('is given the time, not the time since the last step, and eases by the frame between, as the game does', () => {
+        const solver = new WrapSolver(new Map([['lips', readWrap({ bones: ['L', 'R'], margin: 0.002, maxMove: 0.05, open: 25 })]]));
+        const positions = new Map<string, V3>([['L', [0.0066, 0, 0]], ['R', [-0.0066, 0, 0]]]);
+        const body = (layer: string) => (layer === 'other' ? [rod(0.03)] : []);
+
+        // far into an animation: the first step only takes the time, the next eases by 1/60 s of it
+        solver.step(positions, body, 12.5);
+        expect(solver.offset('L')[0]).toBe(0);
+
+        solver.step(positions, body, 12.5 + 1 / 60);
+        expect(solver.offset('L')[0]).toBeCloseTo(0.0254 * (1 - Math.exp(-25 / 60)), 5);
+
+        // a long gap is taken as a tenth of a second at most, and going back in time as none
+        const before = solver.offset('L')[0];
+
+        solver.step(positions, body, 3);
+        expect(solver.offset('L')[0]).toBe(before);
+    });
+
+    it('drags a bone with a part sliding through it, by the same amount whatever time the animation is at', () => {
+        const run = (start: number) => {
+            const solver = new WrapSolver(new Map([['lips', readWrap({ bones: ['L', 'R'], margin: 0.002, maxMove: 0.05, drag: 1, dragMax: 0.03, dragReturn: 4 })]]));
+            const positions = new Map<string, V3>([['L', [0.0066, 0, 0]], ['R', [-0.0066, 0, 0]]]);
+
+            for (let i = 0; i < 30; i++) {
+                const part: Placed = { ...rod(0.03), p: [0, 0, -1 + 0.001 * i], q: [0, 0, 1 + 0.001 * i], bones: ['shaft'] };
+
+                solver.step(positions, layer => (layer === 'other' ? [part] : []), start + i / 60);
+            }
+
+            return solver.offset('L')[2];
+        };
+
+        expect(run(0)).toBeGreaterThan(0.005);
+        expect(run(40)).toBeCloseTo(run(0), 9);
     });
 });
 
