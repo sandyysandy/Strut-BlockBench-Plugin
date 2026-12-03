@@ -305,7 +305,8 @@ function boneField(g: any): MeshSdf | null {
  * says. What the other characters of a previewed scene press on
  */
 export function bodySpecs(): ColliderSpec[] {
-    return generateAutoColliders(autoBones(true), { ...DEFAULT_AUTO, fields: true });
+    // a hidden bone's shape is made too, marked: only a wrap with collideHidden gives way to it
+    return generateAutoColliders(autoBones(true), { ...DEFAULT_AUTO, fields: true, includeHidden: true });
 }
 
 function autoBones(withFields = false): AutoBone[] {
@@ -874,7 +875,8 @@ export class ActorSimulation {
             const frames = captureFrames();
 
             this.rig.props = [...shapes];
-            this.rig.others = [...others];
+            // the shapes on hidden bones are for a wrap that asks (WrapView): nothing else sees them
+            this.rig.others = others.filter(s => !s.hidden);
             this.rig.clothAnimated = captureCloth(this.rig, this.source);
 
             const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, qaxisY(0), seconds);

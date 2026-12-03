@@ -249,10 +249,28 @@ describe('wrapDrag', () => {
         expect(jump.offset[2]).toBe(0);
     });
 
+    it('gives way to a shape on a hidden bone only when the wrap asks for hidden parts', () => {
+        const hiddenRod: Placed = { ...rod(0.03), hidden: true };
+        const run = (collideHidden: boolean) => {
+            const solver = new WrapSolver(new Map([['lips', readWrap({ bones: ['L', 'R'], rows: [['L'], ['R']], margin: 0.002, maxMove: 0.05, collideHidden })]]));
+            const positions = new Map<string, V3>([['L', [0.0066, 0, 0]], ['R', [-0.0066, 0, 0]]]);
+
+            for (let i = 0; i < 90; i++) solver.step(positions, layer => (layer === 'other' ? [hiddenRod] : []), i / 60);
+
+            return solver.offset('L')[0];
+        };
+
+        expect(run(false)).toBe(0);
+        expect(run(true)).toBeCloseTo(0.0254, 3);
+    });
+
     it('is read as the game reads it, off unless asked for', () => {
         const p = readWrap({ drag: 0.6, dragMax: 0.025, dragReturn: 3 });
 
         expect([p.drag, p.dragMax, p.dragReturn]).toEqual([0.6, 0.025, 3]);
         expect(readWrap({}).drag).toBe(0);
+        expect(readWrap({}).collideHidden).toBe(false);
+        expect(readWrap({ collideHidden: true }).collideHidden).toBe(true);
+        expect(readWrap({ collideHidden: 'yes' }).collideHidden).toBe(false);
     });
 });

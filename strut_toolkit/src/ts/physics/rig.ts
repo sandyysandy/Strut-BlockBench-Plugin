@@ -595,13 +595,13 @@ export class PhysicsRig {
             const f = spec.field;
             const pivot = add(frame.origin, offset);
 
-            return { shape: 'mesh', p: add(pivot, qrotate(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f, bones };
+            return { shape: 'mesh', p: add(pivot, qrotate(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f, bones, hidden: spec.hidden };
         }
 
         return {
             shape: spec.shape === 'mesh' ? 'box' : spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
             half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
-            axes, bones,
+            axes, bones, hidden: spec.hidden,
         };
     }
 

@@ -328,6 +328,17 @@ describe('collision shapes made from cubes', () => {
         expect(shapes.map(s => s.bone)).toEqual(['big']);
     });
 
+    test('a hidden bone gets a shape marked hidden when asked for, and none otherwise', () => {
+        const bones = [bone('shown', [cube([0, 0, 0], [8, 8, 8])]), bone('ghost', [cube([0, 0, 0], [8, 8, 8])], { hidden: true })];
+        const options = { maxCubes: 3, exclude: [], layer: 'body', maxShapes: 8 };
+
+        expect(generateAutoColliders(bones, options).map(s => s.bone)).toEqual(['shown']);
+
+        const all = generateAutoColliders(bones, { ...options, includeHidden: true });
+
+        expect(all.map(s => [s.bone, !!s.hidden]).sort()).toEqual([['ghost', true], ['shown', false]]);
+    });
+
     test('relatedness follows parents and children by name', () => {
         const parents = new Map<string, string | null>([['a', null], ['b', 'a'], ['c', 'b'], ['d', 'a']]);
 

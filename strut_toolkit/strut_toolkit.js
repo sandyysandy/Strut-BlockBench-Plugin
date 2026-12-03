@@ -10775,7 +10775,7 @@ function generateAutoColliders(bones, options = DEFAULT_AUTO) {
         if ((_a = options.skip) === null || _a === void 0 ? void 0 : _a.includes(bone.name))
             continue;
         const mode = (_c = (_b = options.modes) === null || _b === void 0 ? void 0 : _b[bone.name]) !== null && _c !== void 0 ? _c : 'auto';
-        if (mode === 'off' || (mode === 'auto' && (bone.hidden || patterns.some(p => matches(p, bone.name)))))
+        if (mode === 'off' || (mode === 'auto' && ((bone.hidden && !options.includeHidden) || patterns.some(p => matches(p, bone.name)))))
             continue;
         if (bone.cubes.length === 0 && bone.meshVertices.length === 0)
             continue;
@@ -10837,7 +10837,8 @@ function generateAutoColliders(bones, options = DEFAULT_AUTO) {
     const limit = options.fields ? Math.max(options.maxShapes, 256) : options.maxShapes;
     const biggest = found.slice(0, limit);
     const rest = found.slice(limit).filter(f => kept.includes(f.collider.bone));
-    return [...biggest, ...rest].map(f => f.collider);
+    const hiddenBones = new Set(bones.filter(b => b.hidden).map(b => b.name));
+    return [...biggest, ...rest].map(f => (hiddenBones.has(f.collider.bone) ? Object.assign(Object.assign({}, f.collider), { hidden: true }) : f.collider));
 }
 /** Whether {@code shapeBone} is {@code partBone}, one of its ancestors or one of its descendants (by parent name), so a part skips the shapes it is built on */
 function isRelated(shapeBone, partBone, parents) {
@@ -16333,12 +16334,12 @@ class PhysicsRig {
             // the field is in the bone's space, from its pivot, in blocks: q is the pivot, p and radius the grid's bounding sphere
             const f = spec.field;
             const pivot = (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(frame.origin, offset);
-            return { shape: 'mesh', p: (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(pivot, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f, bones };
+            return { shape: 'mesh', p: (0,_math__WEBPACK_IMPORTED_MODULE_0__.add)(pivot, (0,_math__WEBPACK_IMPORTED_MODULE_0__.qrotate)(frame.orientation, [f.cx, f.cy, f.cz])), q: pivot, radius: f.radius, half: [0, 0, 0], axes, sdf: f, bones, hidden: spec.hidden };
         }
         return {
             shape: spec.shape === 'mesh' ? 'box' : spec.shape, p: at(spec.a), q: spec.shape === 'capsule' ? at(spec.b) : [0, 0, 0], radius: spec.radius / 16,
             half: [Math.abs(spec.b[0]) / 32, Math.abs(spec.b[1]) / 32, Math.abs(spec.b[2]) / 32],
-            axes, bones,
+            axes, bones, hidden: spec.hidden,
         };
     }
     floorShape() {
@@ -17261,7 +17262,7 @@ __webpack_require__.r(__webpack_exports__);
  */
 
 
-const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn'];
+const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn', 'collideHidden'];
 const WRAP_LAYERS = ['other', 'players', 'mobs'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function number(value, fallback) {
@@ -17285,6 +17286,7 @@ function readWrap(value) {
         drag: clamp(number(value.drag, 0), 0, 1),
         dragMax: Math.max(0, number(value.dragMax, 0.03)),
         dragReturn: Math.max(0, number(value.dragReturn, 4)),
+        collideHidden: value.collideHidden === true,
     };
 }
 /**
@@ -17625,7 +17627,7 @@ class WrapSolver {
         for (const [name, params] of this.wraps) {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));
             const index = new Map(names.map((n, i) => [n, i]));
-            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer)).filter(s => feelsBones(params, s.bones));
+            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer)).filter(s => (!s.hidden || params.collideHidden) && feelsBones(params, s.bones));
             const rows = params.rows.map(row => row.filter(n => index.has(n)).map(n => index.get(n)));
             const points = names.map(n => positions.get(n));
             // each bone gives way across the opening, out from the middle of the bones: a ring round what is put through it
@@ -18850,7 +18852,8 @@ function boneField(g) {
  * says. What the other characters of a previewed scene press on
  */
 function bodySpecs() {
-    return (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.generateAutoColliders)(autoBones(true), Object.assign(Object.assign({}, _physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.DEFAULT_AUTO), { fields: true }));
+    // a hidden bone's shape is made too, marked: only a wrap with collideHidden gives way to it
+    return (0,_physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.generateAutoColliders)(autoBones(true), Object.assign(Object.assign({}, _physics_autoColliders__WEBPACK_IMPORTED_MODULE_4__.DEFAULT_AUTO), { fields: true, includeHidden: true }));
 }
 function autoBones(withFields = false) {
     const THREE = G.THREE;
@@ -19322,7 +19325,8 @@ class ActorSimulation {
             (_b = (_a = G.Project) === null || _a === void 0 ? void 0 : _a.model_3d) === null || _b === void 0 ? void 0 : _b.updateMatrixWorld(true);
             const frames = captureFrames();
             this.rig.props = [...shapes];
-            this.rig.others = [...others];
+            // the shapes on hidden bones are for a wrap that asks (WrapView): nothing else sees them
+            this.rig.others = others.filter(s => !s.hidden);
             this.rig.clothAnimated = captureCloth(this.rig, this.source);
             const results = this.rig.update(frames, { pos: [0, 0, 0], yaw: 0 }, (0,_physics_math__WEBPACK_IMPORTED_MODULE_10__.qaxisY)(0), seconds);
             for (const g of groups()) {

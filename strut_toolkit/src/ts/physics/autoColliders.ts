@@ -33,6 +33,8 @@ export interface ColliderSpec {
     readonly layer: string;
     /** A box's turn on its bone, degrees (z, then y, then x); absent for none */
     readonly rotation?: V3;
+    /** On a bone that is hidden: seen only by a wrap with {@code collideHidden} */
+    readonly hidden?: boolean;
 }
 
 /** How one bone gets its made shapes: by the rules, none, a box per cube however many, or one proxy */
@@ -51,6 +53,8 @@ export interface AutoOptions {
     readonly keep?: readonly string[];
     /** One mesh shape a bone, from its field, wherever the bone has one (the game's mesh colliders): what a body is made of */
     readonly fields?: boolean;
+    /** Bones that are hidden (not exported) get shapes too, marked {@code hidden} (see {@code ColliderSpec}): what a body publishes for a wrap that gives way to hidden parts */
+    readonly includeHidden?: boolean;
 }
 
 export const DEFAULT_AUTO: AutoOptions = { maxCubes: 3, exclude: [], layer: 'body', maxShapes: 32 };
@@ -94,7 +98,7 @@ export function generateAutoColliders(bones: readonly AutoBone[], options: AutoO
 
         const mode: AutoMode = options.modes?.[bone.name] ?? 'auto';
 
-        if (mode === 'off' || (mode === 'auto' && (bone.hidden || patterns.some(p => matches(p, bone.name))))) continue;
+        if (mode === 'off' || (mode === 'auto' && ((bone.hidden && !options.includeHidden) || patterns.some(p => matches(p, bone.name))))) continue;
         if (bone.cubes.length === 0 && bone.meshVertices.length === 0) continue;
 
         const field = options.fields && mode === 'auto' ? bone.field : null;
@@ -172,7 +176,9 @@ export function generateAutoColliders(bones: readonly AutoBone[], options: AutoO
     const biggest = found.slice(0, limit);
     const rest = found.slice(limit).filter(f => kept.includes(f.collider.bone));
 
-    return [...biggest, ...rest].map(f => f.collider);
+    const hiddenBones = new Set(bones.filter(b => b.hidden).map(b => b.name));
+
+    return [...biggest, ...rest].map(f => (hiddenBones.has(f.collider.bone) ? { ...f.collider, hidden: true } : f.collider));
 }
 
 /** Whether {@code shapeBone} is {@code partBone}, one of its ancestors or one of its descendants (by parent name), so a part skips the shapes it is built on */

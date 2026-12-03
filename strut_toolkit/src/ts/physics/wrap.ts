@@ -7,7 +7,7 @@
 import { matches } from './autoColliders';
 import { closeDistance, Placed, V3 } from './solvers';
 
-export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn'];
+export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn', 'collideHidden'];
 export const WRAP_LAYERS = ['other', 'players', 'mobs'];
 
 export interface WrapParams {
@@ -29,6 +29,8 @@ export interface WrapParams {
     readonly dragMax: number;
     /** How fast the drag lets go, per second */
     readonly dragReturn: number;
+    /** Whether the shapes on bones the other body has hidden are still given way to (off: a hidden part is not there) */
+    readonly collideHidden: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -56,6 +58,7 @@ export function readWrap(value: Record<string, any>): WrapParams {
         drag: clamp(number(value.drag, 0), 0, 1),
         dragMax: Math.max(0, number(value.dragMax, 0.03)),
         dragReturn: Math.max(0, number(value.dragReturn, 4)),
+        collideHidden: value.collideHidden === true,
     };
 }
 
@@ -462,7 +465,7 @@ export class WrapSolver {
         for (const [name, params] of this.wraps) {
             const names = [...positions.keys()].filter(b => wrapsBone(params, b));
             const index = new Map(names.map((n, i) => [n, i]));
-            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer)).filter(s => feelsBones(params, s.bones));
+            const present = [...new Set(params.collidesWith)].flatMap(layer => shapes(layer)).filter(s => (!s.hidden || params.collideHidden) && feelsBones(params, s.bones));
             const rows = params.rows.map(row => row.filter(n => index.has(n)).map(n => index.get(n)!));
             const points = names.map(n => positions.get(n)!);
             // each bone gives way across the opening, out from the middle of the bones: a ring round what is put through it
