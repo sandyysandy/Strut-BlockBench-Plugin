@@ -7,7 +7,7 @@
 import { matches } from './autoColliders';
 import { closeDistance, Placed, V3 } from './solvers';
 
-export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones'];
+export const WRAP_KEYS = ['bones', 'rows', 'margin', 'reach', 'maxMove', 'smooth', 'open', 'close', 'weight', 'collidesWith', 'collideBones', 'drag', 'dragMax', 'dragReturn'];
 export const WRAP_LAYERS = ['other', 'players', 'mobs'];
 
 export interface WrapParams {
@@ -23,6 +23,12 @@ export interface WrapParams {
     readonly collidesWith: readonly string[];
     /** When not empty, the only shapes of other bodies given way to are those on these bones or on bones under them (names or patterns): one part of a body */
     readonly collideBones: readonly string[];
+    /** 0 to 1: how much a bone touching the part is carried with it as it moves, in and out and along the opening (never across, which is the push's). 0 is off */
+    readonly drag: number;
+    /** The farthest a bone is carried by the drag, blocks */
+    readonly dragMax: number;
+    /** How fast the drag lets go, per second */
+    readonly dragReturn: number;
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -47,6 +53,9 @@ export function readWrap(value: Record<string, any>): WrapParams {
         weight: clamp(number(value.weight, 1), 0, 1),
         collidesWith: Array.isArray(value.collidesWith) ? strings(value.collidesWith) : ['other'],
         collideBones: strings(value.collideBones),
+        drag: clamp(number(value.drag, 0), 0, 1),
+        dragMax: Math.max(0, number(value.dragMax, 0.03)),
+        dragReturn: Math.max(0, number(value.dragReturn, 4)),
     };
 }
 
@@ -266,6 +275,122 @@ export function smoothRow(moves: V3[], row: readonly number[], smooth: number): 
     }
 }
 
+/** How close to a shape (past the margin) a bone is still touching it, for the drag, blocks */
+const TOUCH = 0.004;
+/** A part that moved farther than this under a bone in one frame jumped: it does not drag */
+const JUMP = 0.05;
+
+/** What a bone's drag keeps from frame to frame (the game's {@code WrapSolver.Drag}) */
+export class WrapDrag {
+    /** How far the bone is carried, in the world, blocks */
+    readonly offset: V3 = [0, 0, 0];
+    local: V3 = [0, 0, 0];
+    at: V3 = [0, 0, 0];
+    bone: string | null = null;
+    holding = false;
+
+    reset(): void {
+        this.offset[0] = this.offset[1] = this.offset[2] = 0;
+        this.holding = false;
+        this.bone = null;
+    }
+}
+
+/** A shape's axes as a matrix, its columns the axes (the identity when it has none) */
+function axesOf(s: Placed): number[][] {
+    const ax = s.axes && s.axes.length === 3 ? s.axes : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+    return [[ax[0][0], ax[1][0], ax[2][0]], [ax[0][1], ax[1][1], ax[2][1]], [ax[0][2], ax[1][2], ax[2][2]]];
+}
+
+function toWorld(s: Placed, local: V3): V3 {
+    const m = axesOf(s);
+
+    return [0, 1, 2].map(r => s.q[r] + m[r][0] * local[0] + m[r][1] * local[1] + m[r][2] * local[2]) as V3;
+}
+
+function toLocal(s: Placed, world: V3): V3 {
+    const m = axesOf(s);
+    const v = [world[0] - s.q[0], world[1] - s.q[1], world[2] - s.q[2]];
+    const c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
+    const c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
+    const c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+    const det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
+
+    if (Math.abs(det) < 1e-12) return [v[0], v[1], v[2]];
+
+    const inv = [
+        [c00, m[0][2] * m[2][1] - m[0][1] * m[2][2], m[0][1] * m[1][2] - m[0][2] * m[1][1]],
+        [c01, m[0][0] * m[2][2] - m[0][2] * m[2][0], m[0][2] * m[1][0] - m[0][0] * m[1][2]],
+        [c02, m[0][1] * m[2][0] - m[0][0] * m[2][1], m[0][0] * m[1][1] - m[0][1] * m[1][0]],
+    ];
+
+    return [0, 1, 2].map(r => (inv[r][0] * v[0] + inv[r][1] * v[1] + inv[r][2] * v[2]) / det) as V3;
+}
+
+/**
+ * Carries a bone with the part it touches, a frame (the game's {@code WrapSolver.drag}): the drag lets go by {@code dragReturn}, then, if the bone held the same
+ * shape last frame and still touches it, the point it held is followed to where the part has taken it, and that movement, all but its part along {@code across},
+ * is added at {@code drag}, the whole kept within {@code dragMax}
+ *
+ * @param point Where the bone is with its push, without the drag
+ * @param across The way the bone gives way (a unit vector), which the drag never moves it along
+ */
+export function wrapDrag(state: WrapDrag, shapes: readonly Placed[], point: V3, across: V3, params: WrapParams, seconds: number): void {
+    const keep = Math.exp(-params.dragReturn * seconds);
+
+    for (let a = 0; a < 3; a++) state.offset[a] *= keep;
+
+    if (params.drag <= 0 || shapes.length === 0) {
+        state.reset();
+
+        return;
+    }
+
+    let held: V3 = [point[0] + state.offset[0], point[1] + state.offset[1], point[2] + state.offset[2]];
+    let touched: Placed | null = null;
+    let closest = params.margin + TOUCH;
+
+    for (const shape of shapes) {
+        const d = closeDistance(shape, held);
+
+        if (d <= closest) {
+            closest = d;
+            touched = shape;
+        }
+    }
+
+    if (!touched) {
+        state.holding = false;
+
+        return;
+    }
+
+    const bone = touched.bones && touched.bones.length > 0 ? touched.bones[0] : null;
+
+    if (state.holding && state.bone === bone) {
+        const now = toWorld(touched, state.local);
+        const moved: V3 = [now[0] - state.at[0], now[1] - state.at[1], now[2] - state.at[2]];
+
+        if (Math.hypot(moved[0], moved[1], moved[2]) < JUMP) {
+            const k = dot(moved, across);
+
+            for (let a = 0; a < 3; a++) state.offset[a] += (moved[a] - across[a] * k) * params.drag;
+
+            const l = Math.hypot(state.offset[0], state.offset[1], state.offset[2]);
+
+            if (l > params.dragMax) for (let a = 0; a < 3; a++) state.offset[a] *= params.dragMax / l;
+
+            held = [point[0] + state.offset[0], point[1] + state.offset[1], point[2] + state.offset[2]];
+        }
+    }
+
+    state.holding = true;
+    state.bone = bone;
+    state.local = toLocal(touched, held);
+    state.at = held;
+}
+
 /** Eases a bone's offset toward its target: at the opening rate while the target is farther out than it is, at the closing rate while it is coming back */
 export function easeOffset(offset: V3, target: V3, params: WrapParams, seconds: number): void {
     const now = Math.hypot(offset[0], offset[1], offset[2]);
@@ -286,6 +411,7 @@ export function easeOffset(offset: V3, target: V3, params: WrapParams, seconds: 
  */
 export class WrapSolver {
     private readonly offsets = new Map<string, V3>();
+    private readonly drags = new Map<string, WrapDrag>();
 
     constructor(private readonly wraps: ReadonlyMap<string, WrapParams>) {}
 
@@ -311,6 +437,7 @@ export class WrapSolver {
 
     reset(): void {
         this.offsets.clear();
+        this.drags.clear();
     }
 
     /**
@@ -336,6 +463,26 @@ export class WrapSolver {
             for (const row of rows) smoothRow(moves, row, params.smooth);
 
             const weight = params.weight * (weights?.get(name) ?? 1);
+
+            // then each bone touching the part is carried with it as it moves, in and out and along the opening, on top of the push
+            names.forEach((n, i) => {
+                const key = name + '\u0000' + n;
+                const drag = this.drags.get(key) ?? new WrapDrag();
+
+                this.drags.set(key, drag);
+
+                if (present.length === 0) {
+                    drag.reset();
+
+                    return;
+                }
+
+                const at: V3 = [points[i][0] + moves[i][0] * weight, points[i][1] + moves[i][1] * weight, points[i][2] + moves[i][2] * weight];
+
+                wrapDrag(drag, present, at, outward[i], params, seconds);
+
+                for (let a = 0; a < 3; a++) moves[i][a] += drag.offset[a];
+            });
 
             names.forEach((n, i) => {
                 const sum = total.get(n) ?? [0, 0, 0];

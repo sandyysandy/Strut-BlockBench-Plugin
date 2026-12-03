@@ -1,6 +1,6 @@
 import { checkPhysics, encodePhysicsSection } from '../../ts/physics/config';
 import { Placed } from '../../ts/physics/solvers';
-import { easeOffset, feelsBones, readWrap, smoothRow, WrapSolver, wrapOutward, wrapPush, wrapsBone } from '../../ts/physics/wrap';
+import { easeOffset, feelsBones, readWrap, smoothRow, WrapDrag, wrapDrag, WrapSolver, wrapOutward, wrapPush, wrapsBone } from '../../ts/physics/wrap';
 import { V3 } from '../../ts/physics/solvers';
 
 /** A rod along z through the origin */
@@ -166,5 +166,56 @@ describe('collideBones', () => {
         const check = checkPhysics(JSON.stringify({ wrap: { lips: { bones: ['front*'], collideBones: ['shaft'] } } }), ['front1']);
 
         expect(check.warnings.some(w => w.includes('collideBones'))).toBe(false);
+    });
+});
+
+describe('wrapDrag', () => {
+    /** The rod moved dz along its own axis: a part sliding in and out of an opening */
+    const slid = (dz: number): Placed => ({ ...rod(0.03), p: [0, 0, -1 + dz], q: [0, 0, 1 + dz], bones: ['shaft'] });
+    const dragging = (drag: number) => readWrap({ margin: 0.002, drag, dragMax: 0.02, dragReturn: 4 });
+    const point: V3 = [0.032, 0, 0];
+
+    it('carries a bone on a part along with it, never across, within dragMax, and lets go once it stops', () => {
+        const drag = new WrapDrag();
+
+        wrapDrag(drag, [slid(0)], point, X, dragging(0.5), 1 / 60);
+        expect(drag.offset[2]).toBeCloseTo(0, 12);
+
+        wrapDrag(drag, [slid(0.004)], point, X, dragging(0.5), 1 / 60);
+        expect(drag.offset[2]).toBeCloseTo(0.002, 6);
+        expect(drag.offset[0]).toBeCloseTo(0, 9);
+
+        for (let f = 2; f < 60; f++) wrapDrag(drag, [slid(0.004 * f)], point, X, dragging(0.5), 1 / 60);
+
+        expect(drag.offset[2]).toBeCloseTo(0.02, 6);
+
+        for (let f = 0; f < 120; f++) wrapDrag(drag, [slid(0.004 * 59)], point, X, dragging(0.5), 1 / 60);
+
+        expect(Math.abs(drag.offset[2])).toBeLessThan(1e-4);
+    });
+
+    it('carries nothing when off, when the bone is not on the part, or when the part jumped', () => {
+        const off = new WrapDrag();
+        const far = new WrapDrag();
+        const jump = new WrapDrag();
+
+        for (let f = 0; f < 10; f++) {
+            wrapDrag(off, [slid(0.004 * f)], point, X, dragging(0), 1 / 60);
+            wrapDrag(far, [slid(0.004 * f)], [0.06, 0, 0], X, dragging(1), 1 / 60);
+        }
+
+        wrapDrag(jump, [slid(0)], point, X, dragging(1), 1 / 60);
+        wrapDrag(jump, [slid(0.2)], point, X, dragging(1), 1 / 60);
+
+        expect(off.offset[2]).toBe(0);
+        expect(far.offset[2]).toBe(0);
+        expect(jump.offset[2]).toBe(0);
+    });
+
+    it('is read as the game reads it, off unless asked for', () => {
+        const p = readWrap({ drag: 0.6, dragMax: 0.025, dragReturn: 3 });
+
+        expect([p.drag, p.dragMax, p.dragReturn]).toEqual([0.6, 0.025, 3]);
+        expect(readWrap({}).drag).toBe(0);
     });
 });
