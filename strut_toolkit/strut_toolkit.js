@@ -17299,9 +17299,44 @@ function wrapsBone(params, name) {
 const STEPS = 32;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /**
- * The way each bone gives way (the game's {@code WrapSolver.outward}): out from the middle of all the bones, across the opening rather than along the way into it, so a
- * row on one side goes to that side and the ends of the rows go along the opening; a ring of bones round a part put through it. The opening's plane is the one the
- * rows lie in: along the rows, and across from one row to the next
+ * Which side of the opening bone {@code i} is on (the game's {@code WrapSolver.sideOf}): +1 for the first row's (the way {@code across} points), -1 for the last
+ * row's, 0 for neither. A bone in a row between the first and the last, or in none, is on the side it is offset to from the middle, when that is more than a
+ * quarter of the way to a side
+ */
+function wrapSide(i, point, rows, middle, across, gap) {
+    for (let r = 0; r < rows.length; r++) {
+        if (!rows[r].includes(i))
+            continue;
+        if (r === 0)
+            return 1;
+        if (r === rows.length - 1)
+            return -1;
+    }
+    const offset = ((point[0] - middle[0]) * across[0] + (point[1] - middle[1]) * across[1] + (point[2] - middle[2]) * across[2]) / gap;
+    return Math.abs(offset) > gap * 0.125 ? Math.sign(offset) : 0;
+}
+/** The way along the opening at bone {@code i} (the game's {@code WrapSolver.tangentOf}): along its row, before to after, turned to agree with {@code along} */
+function wrapTangent(i, points, rows, along) {
+    let t = [along[0], along[1], along[2]];
+    for (const row of rows) {
+        for (let k = 0; k < row.length; k++) {
+            if (row[k] !== i || row.length < 2)
+                continue;
+            const before = row[Math.max(0, k - 1)];
+            const after = row[Math.min(row.length - 1, k + 1)];
+            t = [points[after][0] - points[before][0], points[after][1] - points[before][1], points[after][2] - points[before][2]];
+            if (dot(t, along) < 0)
+                t = [-t[0], -t[1], -t[2]];
+        }
+    }
+    const l = Math.sqrt(dot(t, t));
+    return l < 1e-12 ? [0, 0, 0] : [t[0] / l, t[1] / l, t[2] / l];
+}
+/**
+ * The way each bone gives way (the game's {@code WrapSolver.outward}): a bone on a side of the opening (in its first or last row, or offset to a side) goes straight
+ * across to that side, square to its row where it is, so the lips part round a part like an eye opening and are not carried along the opening, off the body. Any
+ * other bone goes out from the middle of all the bones, across the opening rather than along the way into it. The opening's plane is the one the rows lie in: along
+ * the rows, and across from one row to the next
  *
  * @param rows Chains of indices into {@code points}, in order along a row
  */
@@ -17340,7 +17375,25 @@ function wrapOutward(points, rows) {
     // the way into the opening, which a bone does not give way along
     const into = [along[1] * across[2] - along[2] * across[1], along[2] * across[0] - along[0] * across[2], along[0] * across[1] - along[1] * across[0]];
     const intoLength = Math.sqrt(dot(into, into));
+    // the middle of the opening and how far apart its sides are, for which side a bone not in a row is on
+    const middle = [0, 0, 0];
+    const gap = Math.sqrt(dot(across, across));
+    if (usable.length >= 2) {
+        const first = mean(usable[0]);
+        const last = mean(usable[usable.length - 1]);
+        for (let a = 0; a < 3; a++)
+            middle[a] = (first[a] + last[a]) * 0.5;
+    }
     return points.map((p, i) => {
+        const sideOfOpening = gap > 1e-12 ? wrapSide(i, p, usable, middle, across, gap) : 0;
+        if (sideOfOpening !== 0) {
+            const tangent = wrapTangent(i, points, usable, along);
+            const k = dot(across, tangent);
+            const s = [(across[0] - tangent[0] * k) * sideOfOpening, (across[1] - tangent[1] * k) * sideOfOpening, (across[2] - tangent[2] * k) * sideOfOpening];
+            const sl = Math.sqrt(dot(s, s));
+            if (sl > 1e-12)
+                return [s[0] / sl, s[1] / sl, s[2] / sl];
+        }
         let o = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]];
         if (intoLength > 1e-12) {
             const k = dot(o, into) / (intoLength * intoLength);

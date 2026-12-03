@@ -39,18 +39,32 @@ describe('wrapPush', () => {
 });
 
 describe('wrapOutward', () => {
-    it('sends two rows across the opening, each to its own side, and the ends along it', () => {
-        // an opening in the x-y plane, entered along z: a row at x = -0.01 and one at x = +0.01, each from y = -0.03 to y = +0.03
-        const points: V3[] = [[-0.01, -0.03, 0], [-0.01, 0, 0], [-0.01, 0.03, 0], [0.01, -0.03, 0], [0.01, 0, 0], [0.01, 0.03, 0]];
-        const out = wrapOutward(points, [[0, 1, 2], [3, 4, 5]]);
+    // an opening in the x-y plane, entered along z: a row at x = -0.01 and one at x = +0.01, each from y = -0.03 to y = +0.03
+    const rows = [[0, 1, 2], [3, 4, 5]];
+    const flat: V3[] = [[-0.01, -0.03, 0], [-0.01, 0, 0], [-0.01, 0.03, 0], [0.01, -0.03, 0], [0.01, 0, 0], [0.01, 0.03, 0]];
 
-        expect(out[1][0]).toBeCloseTo(-1, 9);
-        expect(out[4][0]).toBeCloseTo(1, 9);
+    it('sends every bone of a row straight across to its own side, not along the opening', () => {
+        const out = wrapOutward(flat, rows);
 
-        for (const o of out) expect(o[2]).toBeCloseTo(0, 9);
+        for (let i = 0; i < 6; i++) {
+            expect(out[i][0]).toBeCloseTo(i < 3 ? -1 : 1, 9);
+            expect(out[i][1]).toBeCloseTo(0, 9);
+            expect(out[i][2]).toBeCloseTo(0, 9);
+        }
+    });
 
-        expect(out[2][1]).toBeGreaterThan(0.9);
-        expect(out[0][1]).toBeLessThan(-0.9);
+    it('sends a bone in no row to the side it is on, and one on the middle out from the middle', () => {
+        const out = wrapOutward([...flat, [0.006, 0.05, 0], [0, 0.06, 0]], rows);
+
+        expect(out[6][0]).toBeCloseTo(1, 9);
+        expect(out[7][1]).toBeCloseTo(1, 3);
+    });
+
+    it('sends the bones of a curved row square to the row where each is', () => {
+        const curved: V3[] = [[-0.01, -0.03, 0.01], [-0.01, 0, 0], [-0.01, 0.03, 0.01], [0.01, -0.03, 0.01], [0.01, 0, 0], [0.01, 0.03, 0.01]];
+        const out = wrapOutward(curved, rows);
+
+        for (let i = 0; i < 6; i++) expect(out[i][0]).toBeCloseTo(i < 3 ? -1 : 1, 9);
     });
 });
 
