@@ -131,7 +131,19 @@ class Scene:
         self.root = root
         self.inverse = root.matrix_world.inverted()
         self.objects = []
-        self.collections = set(root.users_collection)
+        self.collections = set()
+
+        def gather(coll):
+            if coll not in self.collections:
+                self.collections.add(coll)
+
+                for child in coll.children:
+                    gather(child)
+
+        # the model's collection and its parts' collections (cubes, meshes, rig)
+        for coll in root.users_collection:
+            gather(coll)
+
         seen = set()
 
         def walk(obj):
@@ -236,6 +248,10 @@ class Deriver:
             if bone_name and (p.name, bone_name) in self.bone_uuid:
                 return self.bone_uuid[(p.name, bone_name)]
 
+            if object_kind(p) == 'rig':
+                # on the rig but on no bone of it: in what the rig is in
+                return self.parent_of(p)
+
             on = obj.get(BONE)
 
             if on and any(u == on for (a, _), u in self.bone_uuid.items() if a == p.name):
@@ -277,7 +293,6 @@ class Deriver:
     def run(self):
         self.claimed = set()
         objects = self.scene.objects
-        # parents first, so each node's frame is known before its children's
         # parents first, so each node's frame is known before its children's; of an original and its copies, the original first
         ordered = sorted(objects, key=lambda o: (depth(o), o.name != o.get(BLENDER_NAME)))
 
@@ -286,6 +301,14 @@ class Deriver:
             kind = object_kind(obj)
 
             if kind in (None, 'cubes'):
+                continue
+
+            if kind == 'rig' and obj.type == 'ARMATURE':
+                # the groups, as bones: each bone is a group
+                for bone in sorted(obj.data.bones, key=lambda b: b.name != b.get(BLENDER_NAME)):
+                    buuid, _ = self.claim(bone.get(UUID))
+                    self.bone_uuid[(obj.name, bone.name)] = buuid
+
                 continue
 
             if obj.type not in ('MESH', 'EMPTY', 'ARMATURE'):
@@ -304,6 +327,10 @@ class Deriver:
             kind = object_kind(obj)
 
             if obj.type == 'MESH' and kind == 'cubes':
+                continue
+
+            if obj.type == 'ARMATURE' and kind == 'rig':
+                self.derive_rig(obj)
                 continue
 
             if obj.name not in self.object_uuid:
@@ -340,6 +367,23 @@ class Deriver:
             self.out.add(uuid, base_kind, parent, {}, None if base is not None else None)
             return
 
+        self.derive_group(uuid, parent, frame, obj, base)
+
+    def derive_rig(self, rig):
+        """The groups, from the rig's bones as they are posed (posing a bone is moving the group, and everything in it, as in Blockbench)"""
+        world = self.scene.world(rig)
+        top = self.parent_of(rig)
+
+        for bone in sorted(rig.data.bones, key=lambda b: len(b.parent_recursive)):
+            uuid = self.bone_uuid[(rig.name, bone.name)]
+            parent = self.bone_uuid[(rig.name, bone.parent.name)] if bone.parent else top
+            pose = rig.pose.bones.get(bone.name)
+            frame = rigid(world @ (pose.matrix if pose is not None else bone.matrix_local))
+            self.frames[uuid] = frame
+            base = self.tree.data(uuid) if self.tree.kind(uuid) == 'group' else None
+            self.derive_group(uuid, parent, frame, bone, base)
+
+    def derive_group(self, uuid, parent, frame, named, base):
         local = self.frame_of(parent).inverted() @ frame
         t, r, _ = bb.split_matrix(local)
         origin = self.absolute(parent, t)
@@ -347,7 +391,7 @@ class Deriver:
         origin = kept_vector(origin, base_origin, POSITION_TOLERANCE)
         self.origins[uuid] = origin
         rotation = rotation_of(r, base.get('rotation') if base else None)
-        fields = {'name': name_of(obj, base.get('name') if base else None), 'origin': origin, 'rotation': rotation}
+        fields = {'name': name_of(named, base.get('name') if base else None), 'origin': origin, 'rotation': rotation}
 
         if base is None:
             new = {'name': fields['name'], 'origin': origin, 'rotation': rotation, 'color': 0, 'uuid': uuid, 'export': True, 'mirror_uv': False,

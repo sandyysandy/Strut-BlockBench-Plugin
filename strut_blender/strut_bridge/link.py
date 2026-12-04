@@ -62,10 +62,68 @@ def root_of(obj):
                     if o.get(importer.ROOT):
                         return o
 
+            # added to one of a model's own collections (its cubes, meshes or rig)
+            for r in roots():
+                if any(coll in model_collection(r).children_recursive for coll in obj.users_collection if model_collection(r) is not None):
+                    return r
+
         obj = obj.parent
         seen += 1
 
     return None
+
+
+def model_collection(root):
+    return root.users_collection[0] if root.users_collection else None
+
+
+def part_layer(context, root, part):
+    """The view layer's entry for one of a model's collections ('cubes', 'meshes', 'rig'), whose eye shows or hides all of that kind"""
+    coll = model_collection(root)
+    target = next((c for c in coll.children if c.get(importer.PART) == part), None) if coll is not None else None
+
+    if target is None:
+        return None
+
+    def find(layer):
+        if layer.collection == target:
+            return layer
+
+        for child in layer.children:
+            found = find(child)
+
+            if found is not None:
+                return found
+
+        return None
+
+    return find(context.view_layer.layer_collection)
+
+
+def rig_of(root):
+    """The armature whose bones are the model's groups"""
+    return next((o for o in model_objects(root) if o.get(importer.KIND) == 'rig' and o.type == 'ARMATURE'), None)
+
+
+def group_contents(rig, bone_names):
+    """Everything in the groups named (their subgroups' too): the objects on their bones and everything under those"""
+    names = set()
+
+    for name in bone_names:
+        bone = rig.data.bones.get(name)
+
+        if bone is not None:
+            names.add(bone.name)
+            names.update(b.name for b in bone.children_recursive)
+
+    out = []
+
+    for obj in rig.children:
+        if obj.parent_type == 'BONE' and obj.parent_bone in names:
+            out.append(obj)
+            out += obj.children_recursive
+
+    return out, names
 
 
 def active_root(context):
@@ -147,6 +205,40 @@ def model_objects(root):
     return [o for o in scene.objects if o.get(importer.UUID) or o.get(importer.KIND) or o.type in ('MESH', 'EMPTY', 'ARMATURE')]
 
 
+def node_of(obj):
+    """The uuid of the model node an object hangs from: the group bone it is parented to, or the nearest part above it with a uuid"""
+    p = obj.parent
+
+    if p is not None and p.type == 'ARMATURE' and obj.parent_type == 'BONE' and obj.parent_bone in p.data.bones:
+        uuid = p.data.bones[obj.parent_bone].get(importer.UUID)
+
+        if uuid:
+            return uuid
+
+    while p is not None and p.get(importer.UUID) is None and not p.get(importer.ROOT):
+        p = p.parent
+
+    return p.get(importer.UUID) if p is not None else None
+
+
+def hang(obj, uuid, root, by_uuid):
+    """Parents obj to the node with uuid in a model read again: to its group bone, or its object, or else the root, keeping where it is"""
+    matrix = obj.matrix_world.copy()
+
+    for rig in [o for o in by_uuid.get('__rigs__', [])]:
+        for bone in rig.data.bones:
+            if bone.get(importer.UUID) == uuid:
+                obj.parent = rig
+                obj.parent_type = 'BONE'
+                obj.parent_bone = bone.name
+                obj.matrix_world = matrix
+                return
+
+    obj.parent_type = 'OBJECT'
+    obj.parent = by_uuid.get(uuid, root)
+    obj.matrix_world = matrix
+
+
 def remove_model(root):
     """Removes a model's objects and what only they used, keeping anything else the artist put under them (lights, cameras, references)"""
     parts = model_objects(root)
@@ -157,12 +249,7 @@ def remove_model(root):
         if obj.name in part_names or obj.parent is None or obj.parent.name not in part_names:
             continue
 
-        node = obj.parent
-
-        while node is not None and node.get(importer.UUID) is None and node is not root:
-            node = node.parent
-
-        kept.append((obj, node.get(importer.UUID) if node is not None else None, obj.matrix_world.copy()))
+        kept.append((obj, node_of(obj), obj.matrix_world.copy()))
 
     data = set()
     materials = set()
@@ -227,7 +314,9 @@ def reload_model(context, root):
     active_uuid = active.get(importer.UUID) if active is not None else None
     selected = {o.get(importer.UUID) for o in parts if o.select_get() and o.get(importer.UUID)}
     hidden = {o.get(importer.UUID) for o in parts if o.hide_get() and o.get(importer.UUID)}
-    hidden_cubes = {(o.parent.get(importer.UUID) if o.parent else None) for o in parts if o.get(importer.KIND) == 'cubes' and o.hide_get()}
+    hidden_cubes = {node_of(o) for o in parts if o.get(importer.KIND) == 'cubes' and o.hide_get()}
+    rig = next((o for o in parts if o.get(importer.KIND) == 'rig'), None)
+    hidden_groups = {b.get(importer.UUID) for b in rig.data.bones if b.hide or rig.pose.bones[b.name].hide} if rig is not None else set()
     modifiers = {}
 
     for o in parts:
@@ -271,7 +360,7 @@ def reload_model(context, root):
         if uuid in hidden:
             o.hide_set(True)
 
-        if o.get(importer.KIND) == 'cubes' and (o.parent.get(importer.UUID) if o.parent else None) in hidden_cubes:
+        if o.get(importer.KIND) == 'cubes' and node_of(o) in hidden_cubes:
             o.hide_set(True)
 
         if uuid in selected:
@@ -280,9 +369,17 @@ def reload_model(context, root):
     if active_uuid in by_uuid:
         context.view_layer.objects.active = by_uuid[active_uuid]
 
+    by_uuid['__rigs__'] = [o for o in parts if o.get(importer.KIND) == 'rig']
+
+    for rig in by_uuid['__rigs__']:
+        for bone in rig.data.bones:
+            if bone.get(importer.UUID) in hidden_groups:
+                bone.hide = rig.pose.bones[bone.name].hide = True
+
+    context.view_layer.update()
+
     for obj, parent_uuid, matrix in kept:
-        obj.parent = by_uuid.get(parent_uuid, root)
-        obj.matrix_world = matrix
+        hang(obj, parent_uuid, root, by_uuid)
 
     mark_known(root)
     quiet()
@@ -541,6 +638,8 @@ def frame_view(root):
     if space.type == 'VIEW_3D':
         space.shading.type = 'SOLID' if space.shading.type == 'WIREFRAME' else space.shading.type
         space.shading.color_type = 'TEXTURE'
+        # the dashed lines from every part to its group's bone only clutter the view
+        space.overlay.show_relationship_lines = False
 
     try:
         with bpy.context.temp_override(**override):

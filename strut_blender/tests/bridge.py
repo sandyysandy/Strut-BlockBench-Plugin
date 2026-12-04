@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import bpy  # noqa: E402
 import strut_bridge  # noqa: E402
-from strut_bridge import exporter, importer, link  # noqa: E402
+from mathutils import Matrix  # noqa: E402
+from strut_bridge import bb, exporter, importer, link  # noqa: E402
 
 failures = []
 
@@ -61,64 +62,82 @@ def main():
     # Blockbench saves while nothing is unsent: read at once
     link.quiet_until[0] = 0
     disk = importer.read_document(path)
-    group = disk['groups'][0]
+    top = [e['uuid'] for e in disk['outliner'] if isinstance(e, dict) and any(g['uuid'] == e['uuid'] for g in disk['groups'])]
+    group = next(g for g in disk['groups'] if g['uuid'] == top[0])
     group['origin'][0] += 3
     touch_later(path, disk)
     link._tick()
     root = next(r for r in link.roots())
-    g = next(o for o in bpy.data.objects if o.get(importer.UUID) == group['uuid'])
     check("Blockbench's save is read at once when nothing is unsent", root.get(link.STATUS, '').startswith("Read Blockbench's save"), root.get(link.STATUS))
 
+    def rig():
+        return next(o for o in bpy.data.objects if o.get(importer.KIND) == 'rig')
+
+    def bone_of(uuid):
+        return next(b for b in rig().data.bones if b.get(importer.UUID) == uuid)
+
+    check('the groups are the bones of one armature', bone_of(group['uuid']) is not None
+          and not any(o.get(importer.KIND) == 'group' for o in bpy.data.objects))
+
     # the artist's own state survives a reload
-    mesh = next(o for o in bpy.data.objects if o.get(importer.KIND) == 'mesh')
+    meshes = [o for o in bpy.data.objects if o.get(importer.KIND) == 'mesh']
+    mesh = meshes[0]
     mesh_uuid = mesh[importer.UUID]
     mesh.modifiers.new('Smooth it', 'SUBSURF').levels = 2
     mesh.hide_set(True)
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
-    g = next(o for o in bpy.data.objects if o.get(importer.UUID) == group['uuid'])
-    g.select_set(True)
-    bpy.context.view_layer.objects.active = g
+    active = meshes[1]
+    active_uuid = active[importer.UUID]
+    active.select_set(True)
+    bpy.context.view_layer.objects.active = active
     light = bpy.data.objects.new('Key light', bpy.data.lights.new('Key light', 'POINT'))
     bpy.context.scene.collection.objects.link(light)
-    light.parent = g
+    light.parent = rig()
+    light.parent_type = 'BONE'
+    light.parent_bone = bone_of(group['uuid']).name
+    hidden_group = disk['groups'][-1]['uuid']
+    bone_of(hidden_group).hide = True
     link.dirty.clear()
     root = link.reload_model(bpy.context, root)
     mesh = next(o for o in bpy.data.objects if o.get(importer.UUID) == mesh_uuid)
-    g = next(o for o in bpy.data.objects if o.get(importer.UUID) == group['uuid'])
+    active = next(o for o in bpy.data.objects if o.get(importer.UUID) == active_uuid)
     check('a reload keeps the modifiers added here', any(m.name == 'Smooth it' and m.levels == 2 for m in mesh.modifiers))
-    check('a reload keeps what was hidden', mesh.hide_get())
-    check('a reload keeps the selection and the active part', g.select_get() and bpy.context.view_layer.objects.active == g)
-    check('a reload keeps what the artist put under a part', bpy.data.objects.get('Key light') is not None and bpy.data.objects['Key light'].parent == g)
+    check('a reload keeps what was hidden, parts and groups', mesh.hide_get() and bone_of(hidden_group).hide)
+    check('a reload keeps the selection and the active part', active.select_get() and bpy.context.view_layer.objects.active == active)
+    lamp = bpy.data.objects.get('Key light')
+    check('a reload keeps what the artist put on a group', lamp is not None and lamp.parent == rig() and lamp.parent_type == 'BONE'
+          and lamp.parent_bone == bone_of(group['uuid']).name)
     check('a reload leaves no second copy behind', sum(1 for o in bpy.data.objects if o.get(importer.ROOT)) == 1
+          and sum(1 for o in bpy.data.objects if o.get(importer.KIND) == 'rig') == 1
           and sum(1 for m in bpy.data.materials if m.name.startswith(root.name)) == len(importer.read_document(path)['textures']) + 1,
           [m.name for m in bpy.data.materials])
     mesh.modifiers.remove(mesh.modifiers['Smooth it'])
+    bpy.data.objects.remove(lamp)
 
-    # an edit here: unsent
+    # an edit here: a group moved a pixel along x by posing its bone, as moving it in Blockbench
     link.quiet_until[0] = 0
     link.dirty.clear()
-    g.location.x += 0.0625
+    pose = rig().pose.bones[bone_of(group['uuid']).name]
+    pose.matrix = Matrix.Translation((bb.UNIT, 0, 0)) @ pose.matrix
     bpy.context.view_layer.update()
     check('an edit here is noticed as unsent', link.is_dirty(root))
 
     # Blockbench saves meanwhile: held, not read over the edit
     disk = importer.read_document(path)
-    second = disk['groups'][1]
-    second['origin'][1] += 2
+    second = next(g for g in disk['groups'] if g['uuid'] != group['uuid'])
+    second['name'] = second['name'] + '_renamed'
     touch_later(path, disk)
     link._tick()
-    check("Blockbench's save is held while something here is unsent", root.name in link.stale and abs(g.location.x - 0.0625 - g.location.x + 0.0625) < 1)
+    check("Blockbench's save is held while something here is unsent", root.name in link.stale)
 
     root, report = link.send(bpy.context, root)
     out = importer.read_document(path)
     g_out = next(x for x in out['groups'] if x['uuid'] == group['uuid'])
     s_out = next(x for x in out['groups'] if x['uuid'] == second['uuid'])
     check('Send merges both: the edit here', abs(g_out['origin'][0] - (group['origin'][0] + 1)) < 1e-3, g_out['origin'])
-    check("Send merges both: Blockbench's", abs(s_out['origin'][1] - second['origin'][1]) < 1e-3, s_out['origin'])
+    check("Send merges both: Blockbench's", s_out['name'] == second['name'], s_out['name'])
     check('after sending, nothing is unsent or held', not link.is_dirty(root) and root.name not in link.stale)
-    g = next(o for o in bpy.data.objects if o.get(importer.UUID) == second['uuid'])
-    check("after sending, Blender shows Blockbench's change too", abs(g.matrix_world.translation.length) >= 0)
 
     # Blockbench hands this Blender a model to open
     os.makedirs(link.REQUESTS, exist_ok=True)

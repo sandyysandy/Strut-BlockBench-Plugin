@@ -265,6 +265,241 @@ class STRUT_OT_select_cubes(bpy.types.Operator):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
+# Groups: the bones of the model's rig
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+
+folded = set()   # (rig, bone) of the groups folded in the panel's list
+
+
+def model_rig(context):
+    root = link.active_root(context)
+
+    return (root, link.rig_of(root)) if root is not None else (None, None)
+
+
+def to_object_mode(context):
+    if context.mode != 'OBJECT' and context.active_object is not None:
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def to_pose_mode(context, rig):
+    """The rig shown, selected, active and in Pose Mode"""
+    if context.mode == 'POSE' and context.active_object == rig:
+        return
+
+    to_object_mode(context)
+    layer = link.part_layer(context, link.root_of(rig), 'rig')
+
+    if layer is not None:
+        layer.hide_viewport = False
+
+    rig.hide_set(False)
+
+    for o in context.view_layer.objects:
+        o.select_set(False)
+
+    rig.select_set(True)
+    context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='POSE')
+
+
+def group_hidden(rig, name):
+    return rig.pose.bones[name].hide or rig.data.bones[name].hide
+
+
+def picked_groups(context, rig):
+    """The groups picked: the selected bones in Pose Mode, else the active one"""
+    if context.mode == 'POSE' and context.active_object == rig:
+        names = [b.name for b in rig.pose.bones if b.select]
+
+        if names:
+            return names
+
+    active = rig.data.bones.active
+
+    return [active.name] if active is not None else []
+
+
+class STRUT_OT_edit_groups(bpy.types.Operator):
+    """Pose Mode on the model's groups: select a group's bone and move, turn or scale it (G, R, S) to carry everything in it, as in Blockbench"""
+    bl_idname = 'strut.edit_groups'
+    bl_label = 'Move Groups'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return model_rig(context)[1] is not None
+
+    def execute(self, context):
+        to_pose_mode(context, model_rig(context)[1])
+
+        return {'FINISHED'}
+
+
+class STRUT_OT_pick_group(bpy.types.Operator):
+    """Select this group (Shift to add it to the selection, Ctrl to take it with everything in it)"""
+    bl_idname = 'strut.pick_group'
+    bl_label = 'Select Group'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    bone: StringProperty()
+    extend: BoolProperty(default=False, options={'SKIP_SAVE'})
+    contents: BoolProperty(default=False, options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        self.extend = event.shift
+        self.contents = event.ctrl
+
+        return self.execute(context)
+
+    def execute(self, context):
+        root, rig = model_rig(context)
+
+        if rig is None or self.bone not in rig.data.bones:
+            return {'CANCELLED'}
+
+        if not self.contents:
+            to_pose_mode(context, rig)
+
+        if not self.extend:
+            for b in rig.pose.bones:
+                b.select = False
+
+        rig.pose.bones[self.bone].select = True
+        rig.data.bones.active = rig.data.bones[self.bone]
+
+        return bpy.ops.strut.select_contents() if self.contents else {'FINISHED'}
+
+
+class STRUT_OT_select_contents(bpy.types.Operator):
+    """Select everything in the picked groups, their subgroups' parts too: their cubes, meshes and armatures"""
+    bl_idname = 'strut.select_contents'
+    bl_label = 'Select Contents'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        rig = model_rig(context)[1]
+
+        return rig is not None and bool(picked_groups(context, rig))
+
+    def execute(self, context):
+        rig = model_rig(context)[1]
+        objects, _ = link.group_contents(rig, picked_groups(context, rig))
+        objects = [o for o in objects if o.visible_get()]
+
+        if not objects:
+            self.report({'INFO'}, 'Nothing shown in these groups')
+            return {'CANCELLED'}
+
+        to_object_mode(context)
+
+        for o in context.view_layer.objects:
+            o.select_set(False)
+
+        for o in objects:
+            o.select_set(True)
+
+        context.view_layer.objects.active = next((o for o in objects if o.type == 'MESH'), objects[0])
+        self.report({'INFO'}, f"{len(objects)} part(s) selected")
+
+        return {'FINISHED'}
+
+
+class STRUT_OT_isolate(bpy.types.Operator):
+    """Show only the picked groups (Blender's Local View, which changes nothing in the model); again to show everything"""
+    bl_idname = 'strut.isolate'
+    bl_label = 'Isolate'
+    bl_options = {'REGISTER'}
+
+    @classmethod
+    def poll(cls, context):
+        space = context.space_data
+
+        if space is not None and space.type == 'VIEW_3D' and space.local_view is not None:
+            return True
+
+        rig = model_rig(context)[1]
+
+        return rig is not None and bool(picked_groups(context, rig))
+
+    def execute(self, context):
+        space = context.space_data
+
+        if space.local_view is not None:
+            to_object_mode(context)
+            bpy.ops.view3d.localview(frame_selected=False)
+            return {'FINISHED'}
+
+        if bpy.ops.strut.select_contents() != {'FINISHED'}:
+            return {'CANCELLED'}
+
+        bpy.ops.view3d.localview(frame_selected=True)
+
+        return {'FINISHED'}
+
+
+class STRUT_OT_show_group(bpy.types.Operator):
+    """Show or hide this group and everything in it (in Blender only: Blockbench's own eye is left as it is)"""
+    bl_idname = 'strut.show_group'
+    bl_label = 'Show or Hide Group'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    bone: StringProperty()
+
+    def execute(self, context):
+        rig = model_rig(context)[1]
+
+        if rig is None or self.bone not in rig.data.bones:
+            return {'CANCELLED'}
+
+        hide = not group_hidden(rig, self.bone)
+        objects, names = link.group_contents(rig, [self.bone])
+
+        for name in names:
+            rig.pose.bones[name].hide = rig.data.bones[name].hide = hide
+
+        for o in objects:
+            if o.name in context.view_layer.objects:
+                o.hide_set(hide)
+
+        return {'FINISHED'}
+
+
+class STRUT_OT_fold_group(bpy.types.Operator):
+    """Fold or unfold this group's subgroups in the list"""
+    bl_idname = 'strut.fold_group'
+    bl_label = 'Fold Group'
+
+    bone: StringProperty()
+    every: BoolProperty(default=False, options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        self.every = event.shift
+        return self.execute(context)
+
+    def execute(self, context):
+        rig = model_rig(context)[1]
+
+        if rig is None or self.bone not in rig.data.bones:
+            return {'CANCELLED'}
+
+        bone = rig.data.bones[self.bone]
+        fold = (rig.name, bone.name) not in folded
+        family = [bone] + (list(bone.children_recursive) if self.every else [])
+
+        for b in family:
+            if fold:
+                folded.add((rig.name, b.name))
+            else:
+                folded.discard((rig.name, b.name))
+
+        link.tag_redraw()
+
+        return {'FINISHED'}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------
 # The panel
 # ---------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -326,6 +561,23 @@ class STRUT_PT_panel(bpy.types.Panel):
             if len(warnings) > 8:
                 wbox.label(text=f"and {len(warnings) - 8} more (see the Info editor)")
 
+        # each kind of part shown or hidden at once
+        row = layout.row(align=True)
+
+        for part, label, icon in (('cubes', 'Cubes', 'MESH_CUBE'), ('meshes', 'Meshes', 'MESH_DATA'), ('rig', 'Groups', 'BONE_DATA')):
+            layer = link.part_layer(context, root, part)
+
+            if layer is not None:
+                row.prop(layer, 'hide_viewport', text=label, icon=icon, toggle=True, invert_checkbox=True)
+
+        obj = context.active_object
+        rig = link.rig_of(root)
+
+        if obj is not None and rig is not None and obj.parent == rig and obj.parent_type == 'BONE' and obj.parent_bone in rig.data.bones:
+            row = layout.row()
+            row.label(text=f"In group {obj.parent_bone}", icon='GROUP_BONE')
+            row.operator('strut.pick_group', text='', icon='RESTRICT_SELECT_OFF').bone = obj.parent_bone
+
         if context.edit_object is not None and context.edit_object.get(importer.KIND) == 'cubes':
             layout.separator()
             layout.label(text='Cubes')
@@ -340,6 +592,82 @@ class STRUT_PT_panel(bpy.types.Panel):
             col.prop(p, 'auto_reload')
             col.prop(p, 'send_on_save')
             col.prop(p, 'send_on_edit_exit')
+
+
+class STRUT_PT_groups(bpy.types.Panel):
+    bl_label = 'Groups'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'Strut'
+    bl_parent_id = 'STRUT_PT_panel'
+
+    @classmethod
+    def poll(cls, context):
+        return model_rig(context)[1] is not None
+
+    def draw(self, context):
+        layout = self.layout
+        rig = model_rig(context)[1]
+        posing = context.mode == 'POSE' and context.active_object == rig
+
+        row = layout.row(align=True)
+        row.operator('strut.edit_groups', icon='POSE_HLT', text='Move', depress=posing)
+        row.operator('strut.select_contents', icon='RESTRICT_SELECT_OFF', text='Contents')
+        space = context.space_data
+        local = space is not None and space.type == 'VIEW_3D' and space.local_view is not None
+        row.operator('strut.isolate', icon='HIDE_OFF' if local else 'VIS_SEL_11', text='Show All' if local else 'Isolate', depress=local)
+
+        if posing:
+            col = layout.column(align=True)
+            col.scale_y = 0.8
+            col.label(text='G, R, S move a group and all in it.', icon='INFO')
+            col.label(text='Alt+G, Alt+R clear a move.', icon='BLANK1')
+
+        tree = layout.column(align=True)
+        shown = [0]
+
+        def draw_bone(bone, depth):
+            if shown[0] >= 400:
+                return
+
+            shown[0] += 1
+            pose = rig.pose.bones[bone.name]
+            split = tree.split(factor=0.9, align=True)
+            row = split.row(align=True)
+            row.alignment = 'LEFT'
+
+            if depth:
+                pad = row.row()
+                pad.ui_units_x = depth * 0.6
+                pad.label(text='')
+
+            if bone.children:
+                fold = row.operator('strut.fold_group', text='', emboss=False,
+                                    icon='DISCLOSURE_TRI_RIGHT' if (rig.name, bone.name) in folded else 'DISCLOSURE_TRI_DOWN')
+                fold.bone = bone.name
+            else:
+                row.label(text='', icon='BLANK1')
+
+            pick = row.operator('strut.pick_group', text=bone.name, emboss=pose.select, depress=pose.select,
+                                icon='GROUP_BONE' if bone.children else 'BONE_DATA')
+            pick.bone = bone.name
+            hidden = group_hidden(rig, bone.name)
+            eye = split.row()
+            eye.alignment = 'RIGHT'
+            eye.operator('strut.show_group', text='', emboss=False, icon='HIDE_ON' if hidden else 'HIDE_OFF').bone = bone.name
+
+            if (rig.name, bone.name) not in folded:
+                for child in bone.children:
+                    draw_bone(child, depth + 1)
+
+        for bone in rig.data.bones:
+            if bone.parent is None:
+                draw_bone(bone, 0)
+
+        if shown[0] >= 400:
+            layout.label(text='More groups: see the Outliner', icon='INFO')
+
+        layout.label(text='Click: select. Shift: add. Ctrl: select its parts.')
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -374,7 +702,8 @@ def menu_file(self, context):
 
 
 CLASSES = (STRUT_OT_import, STRUT_OT_open_linked, STRUT_OT_send, STRUT_OT_reload, STRUT_OT_check, STRUT_OT_show_file, STRUT_OT_select_cubes,
-           STRUT_PT_panel, StrutPreferences)
+           STRUT_OT_edit_groups, STRUT_OT_pick_group, STRUT_OT_select_contents, STRUT_OT_isolate, STRUT_OT_show_group, STRUT_OT_fold_group,
+           STRUT_PT_panel, STRUT_PT_groups, StrutPreferences)
 
 
 def register():

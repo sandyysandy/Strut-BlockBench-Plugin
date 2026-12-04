@@ -25,7 +25,7 @@ from mathutils import Matrix, Vector
 from . import bb
 
 # What each Blender object is to the model
-KIND = 'strut_kind'          # 'group', 'cubes', 'mesh', 'armature', 'other'
+KIND = 'strut_kind'          # 'rig' (the groups, as bones), 'group' (one added in Blender as an empty), 'cubes', 'mesh', 'armature', 'other'
 UUID = 'strut_uuid'          # the node's uuid in the model
 ROOT = 'strut_root'          # on the model's root object: True
 PATH = 'strut_path'          # on the root: the .bbmodel it is linked to
@@ -43,6 +43,9 @@ ATTR_VKEY = 'strut_vkey'
 ATTR_FKEY = 'strut_fkey'
 ATTR_CUBE = 'strut_cube'      # 1 + the cube's index in the snapshot's cube list (0: geometry added in Blender)
 ATTR_CORNER = 'strut_corner'  # the corner of the cube: x + 2y + 4z, each 1 at the cube's "to" side
+
+PART = 'strut_part'          # on a collection of the model's: what it holds ('cubes', 'meshes', 'rig')
+GROUP_BONE_LENGTH = 0.1      # how long a group's bone is drawn (Blender units); only how it looks
 
 UV_LAYER = 'UVMap'
 NO_TEXTURE = 'Strut: no texture'
@@ -548,6 +551,86 @@ def load_snapshot(name):
         return None
 
 
+def part_collection(collection, part, label):
+    """The model's collection for one kind of part (cubes, meshes, the rig), so each can be shown or hidden at once"""
+    for child in collection.children:
+        if child.get(PART) == part:
+            return child
+
+    child = bpy.data.collections.new(f"{label}")
+    child[PART] = part
+    collection.children.link(child)
+
+    return child
+
+
+def group_frames(tree):
+    """Every group's frame in the model (Blender units, Blockbench's axes), parents first"""
+    frames = {}
+
+    for uuid in tree.order:
+        if tree.kind(uuid) != 'group':
+            continue
+
+        parent = tree.parent(uuid)
+        local = bb.local_matrix(tree.data(uuid), 'group', tree.data(parent), tree.kind(parent))
+        frames[uuid] = (frames[parent] @ local) if parent in frames else local
+
+    return frames
+
+
+def build_rig(context, name, tree, frames, coll):
+    """
+    The model's groups as the bones of one armature: the group tree is the bone tree, each bone at its group's pivot and turned as the group
+    is. Posing a bone moves everything in its group, its subgroups too, as moving a group does in Blockbench
+    """
+    data = bpy.data.armatures.new(f"{name} groups")
+    data.display_type = 'OCTAHEDRAL'
+    obj = bpy.data.objects.new(f"{name} groups", data)
+    coll.objects.link(obj)
+    obj.show_in_front = True
+    obj[KIND] = 'rig'
+    names = {}
+
+    if not frames:
+        return obj, names
+
+    with edit_mode(context, obj):
+        for uuid, frame in frames.items():
+            group = tree.data(uuid)
+            eb = data.edit_bones.new(group.get('name') or 'group')
+            eb.head = (0, 0, 0)
+            eb.tail = (0, GROUP_BONE_LENGTH, 0)
+            eb.matrix = frame
+            eb[UUID] = uuid
+            eb[BLENDER_NAME] = eb.name
+            parent = tree.parent(uuid)
+
+            if parent in names:
+                eb.parent = data.edit_bones[names[parent]]
+
+            names[uuid] = eb.name
+
+    for uuid, bone_name in names.items():
+        if tree.data(uuid).get('visibility') is False:
+            data.bones[bone_name].hide = True
+
+            if bone_name in obj.pose.bones:
+                obj.pose.bones[bone_name].hide = True
+
+    return obj, names
+
+
+def on_group_bone(obj, rig, bone_name, basis):
+    """Parents obj to a group's bone, its matrix given in the model's frame (Blender keeps a bone's children at the bone's tail: undone here)"""
+    bone = rig.data.bones[bone_name]
+    obj.parent = rig
+    obj.parent_type = 'BONE'
+    obj.parent_bone = bone_name
+    obj.matrix_parent_inverse = (bone.matrix_local @ Matrix.Translation((0, bone.length, 0))).inverted()
+    obj.matrix_basis = basis
+
+
 def import_model(context, path, name=None, collection=None):
     """
     Reads the .bbmodel at path into a new collection and returns its root object
@@ -572,6 +655,15 @@ def import_model(context, path, name=None, collection=None):
     root[ROOT] = True
     root[PATH] = path
 
+    cubes_coll = part_collection(collection, 'cubes', f"{name}: cubes")
+    meshes_coll = part_collection(collection, 'meshes', f"{name}: meshes")
+    rig_coll = part_collection(collection, 'rig', f"{name}: rig")
+    frames = group_frames(tree)
+    rig, group_bones = build_rig(context, name, tree, frames, rig_coll)
+    rig.parent = root
+    rig.matrix_parent_inverse = Matrix.Identity(4)
+    rig.matrix_basis = Matrix.Identity(4)
+
     materials = build_materials(doc, model_dir, name)
     objects = {}           # uuid -> Blender object
     armature_of = {}       # node uuid inside an armature -> the armature's uuid
@@ -581,21 +673,33 @@ def import_model(context, path, name=None, collection=None):
     cube_list = []
     cubes_by_parent = {}
 
+    def hidden_by_group(parent):
+        while parent is not None:
+            if tree.kind(parent) == 'group' and tree.data(parent).get('visibility') is False:
+                return True
+
+            parent = tree.parent(parent)
+
+        return False
+
     def place(obj, uuid, kind, data, parent):
         """Parents obj where the node sits and places it there"""
         parent_kind = tree.kind(parent)
         local = bb.local_matrix(data, kind, tree.data(parent), parent_kind)
 
-        if parent_kind == 'armature_bone':
+        if parent_kind == 'group':
+            on_group_bone(obj, rig, group_bones[parent], frames[parent] @ local)
+        elif parent_kind == 'armature_bone':
             # a node on a bone: placed from the bone, under the armature object
             obj.parent = objects[armature_of[parent]]
             obj[BONE] = parent
-            local = bone_frames[parent] @ local
+            obj.matrix_parent_inverse = Matrix.Identity(4)
+            obj.matrix_basis = bone_frames[parent] @ local
         else:
             obj.parent = objects.get(parent, root)
+            obj.matrix_parent_inverse = Matrix.Identity(4)
+            obj.matrix_basis = local
 
-        obj.matrix_parent_inverse = Matrix.Identity(4)
-        obj.matrix_basis = local
         obj[UUID] = uuid
         obj[ORDER] = tree.nodes[uuid][3]
 
@@ -608,38 +712,30 @@ def import_model(context, path, name=None, collection=None):
         label = data.get('name') or kind
 
         if kind == 'group':
-            obj = bpy.data.objects.new(label, None)
-            obj.empty_display_type = 'PLAIN_AXES'
-            obj.empty_display_size = 0.06
-            collection.objects.link(obj)
-            obj[KIND] = 'group'
-            place(obj, uuid, kind, data, parent)
-            objects[uuid] = obj
-
-            if data.get('visibility') is False:
-                obj.hide_set(True)
+            # a bone of the rig, made above
+            continue
 
         elif kind == 'cube':
             cubes_by_parent.setdefault(parent, []).append(uuid)
 
         elif kind == 'mesh':
-            obj, vindex = build_mesh_object(label, data, doc, materials, collection)
+            obj, vindex = build_mesh_object(label, data, doc, materials, meshes_coll)
             obj[KIND] = 'mesh'
             place(obj, uuid, kind, data, parent)
             objects[uuid] = obj
             mesh_keys[uuid] = vindex
 
-            if data.get('visibility') is False:
+            if data.get('visibility') is False or hidden_by_group(parent):
                 obj.hide_set(True)
 
         elif kind == 'armature':
-            obj, names, frames = build_armature_object(context, label, tree, uuid, collection)
+            obj, names, arm_frames = build_armature_object(context, label, tree, uuid, rig_coll)
             obj[KIND] = 'armature'
             place(obj, uuid, kind, data, parent)
             objects[uuid] = obj
             bone_names.update(names)
 
-            for bone_uuid, (matrix, _) in frames.items():
+            for bone_uuid, (matrix, _) in arm_frames.items():
                 bone_frames[bone_uuid] = matrix
 
         elif kind == 'armature_bone':
@@ -649,26 +745,26 @@ def import_model(context, path, name=None, collection=None):
             obj = bpy.data.objects.new(label, None)
             obj.empty_display_type = 'SPHERE'
             obj.empty_display_size = 0.05
-            collection.objects.link(obj)
+            rig_coll.objects.link(obj)
             obj[KIND] = 'other'
             place(obj, uuid, kind, data, parent)
             objects[uuid] = obj
 
     # the cubes of each parent, as one object under it
     for parent, cubes in cubes_by_parent.items():
-        parent_obj = objects.get(parent, root)
-        frame = Matrix.Identity(4)
-
-        if tree.kind(parent) == 'armature_bone':
-            parent_obj = objects[armature_of[parent]]
-            frame = bone_frames[parent]
-
         label = f"{tree.data(parent).get('name') or 'bone'} cubes" if parent is not None else f"{name} cubes"
-        obj = build_cubes_object(label, cubes, tree, parent, cube_list, materials, collection)
+        obj = build_cubes_object(label, cubes, tree, parent, cube_list, materials, cubes_coll)
         obj[KIND] = 'cubes'
-        obj.parent = parent_obj
-        obj.matrix_parent_inverse = Matrix.Identity(4)
-        obj.matrix_basis = frame
+
+        if hidden_by_group(parent):
+            obj.hide_set(True)
+
+        if tree.kind(parent) == 'group':
+            on_group_bone(obj, rig, group_bones[parent], frames[parent])
+        else:
+            obj.parent = objects[armature_of[parent]] if tree.kind(parent) == 'armature_bone' else root
+            obj.matrix_parent_inverse = Matrix.Identity(4)
+            obj.matrix_basis = bone_frames[parent] if tree.kind(parent) == 'armature_bone' else Matrix.Identity(4)
 
         if tree.kind(parent) == 'armature_bone':
             obj[BONE] = parent
