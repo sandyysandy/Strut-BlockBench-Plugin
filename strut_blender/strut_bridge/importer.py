@@ -44,6 +44,7 @@ ATTR_FKEY = 'strut_fkey'
 ATTR_CUBE = 'strut_cube'      # 1 + the cube's index in the snapshot's cube list (0: geometry added in Blender)
 ATTR_CORNER = 'strut_corner'  # the corner of the cube: x + 2y + 4z, each 1 at the cube's "to" side
 
+OUTLINER_ORDER = 'strut_outliner_order'  # on the root: the order the artist put parts in, in Blender's outliner, as JSON (until sent)
 HIDDEN = 'strut_hidden'      # on a group's bone: the group is hidden (its bone's own hide only says whether the bone is drawn)
 PART = 'strut_part'          # on a collection of the model's: what it holds ('cubes', 'meshes', 'rig')
 GROUP_BONE_LENGTH = 0.1      # how long a group's bone is drawn (Blender units); only how it looks

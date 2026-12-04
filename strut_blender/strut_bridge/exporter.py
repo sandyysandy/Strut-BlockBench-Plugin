@@ -26,7 +26,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from . import bb
-from .importer import (ATTR_CORNER, BLENDER_NAME, ATTR_CUBE, ATTR_FKEY, ATTR_VKEY, BONE, EXTRA, FKEYS, HASH, KIND, NO_TEXTURE, PATH, ROOT, SNAPSHOT, TEXTURE,
+from .importer import (OUTLINER_ORDER, ATTR_CORNER, BLENDER_NAME, ATTR_CUBE, ATTR_FKEY, ATTR_VKEY, BONE, EXTRA, FKEYS, HASH, KIND, NO_TEXTURE, PATH, ROOT, SNAPSHOT, TEXTURE,
                        UUID, UV_LAYER, VKEYS, Tree, load_snapshot, read_document, snapshot_of, store_snapshot, texture_index, uv_size)
 
 # Within these a value read back is the one that was read in, and is written as it was (Blender keeps 32-bit floats)
@@ -193,6 +193,7 @@ class Derived:
         self.weights = {}        # bone uuid -> {mesh prefix: {key: weight}}
         self.weighed_meshes = set()  # the uuid prefixes of the meshes Blender sent: their weights are Blender's
         self.structural = False  # whether anything was made that Blender must be told of (new uuids, new keys)
+        self.order = {}          # parent uuid ('' for the model's top) -> its children's uuids, in the order the artist put them in Blender
 
     def add(self, uuid, kind, parent, fields, new=None, order=None):
         if uuid in self.nodes:
@@ -211,6 +212,11 @@ class Deriver:
         self.tree = Tree(self.base)
         self.scene = Scene(root)
         self.out = Derived()
+
+        try:
+            self.out.order = json.loads(root.get(OUTLINER_ORDER) or '{}')
+        except ValueError:
+            self.out.order = {}
         self.frames = {}         # node uuid -> its Blockbench frame in the model (Blender units)
         self.origins = {}        # group uuid -> its absolute origin (Blockbench units), as sent
         self.object_uuid = {}    # object name -> the uuid it is sent as
@@ -225,6 +231,12 @@ class Deriver:
         if uuid and uuid in self.tree.nodes and uuid not in self.out.nodes and uuid not in self.claimed:
             self.claimed.add(uuid)
             return uuid, False
+
+        # a part made in Blender that was given its uuid there (so the outliner's order can name it) keeps it
+        if uuid and uuid not in self.taken and uuid not in self.claimed and uuid not in self.out.nodes:
+            self.claimed.add(uuid)
+            self.out.structural = True
+            return uuid, True
 
         fresh = new_uuid()
         self.claimed.add(fresh)
@@ -1299,12 +1311,12 @@ def merge(base, disk, derived, report):
     if changed:
         report.count('parts changed', changed)
 
-    rebuild(doc, tree, disk_tree, final_parent, added, removed, derived.converted, report)
+    rebuild(doc, tree, disk_tree, final_parent, added, removed, derived.converted, report, derived.order)
 
     return doc
 
 
-def rebuild(doc, tree, disk_tree, final_parent, added, removed, converted, report):
+def rebuild(doc, tree, disk_tree, final_parent, added, removed, converted, report, artist_order=None):
     """The document's elements, groups and outliner from each node's final parent, the disk's order kept where it can be"""
     kinds = {u: tree.kind(u) for u in tree.nodes}
     data = {u: tree.data(u) for u in tree.nodes}
@@ -1352,6 +1364,13 @@ def rebuild(doc, tree, disk_tree, final_parent, added, removed, converted, repor
             continue
 
         ordered = []
+
+        # the order the artist put them in, in Blender, first
+        for u in (artist_order or {}).get(p or '', []):
+            u = replaced.get(u, u)
+
+            if u in kinds and u not in removed and parent.get(u) == p and u not in ordered:
+                ordered.append(u)
 
         for u in disk_tree.children.get(p, []):
             u = replaced.get(u, u)
@@ -1518,5 +1537,9 @@ def send(context, root, dry_run=False):
             image[TEXTURE] = tex
 
     root['strut_sent_at'] = time.time()
+
+    # the order is in the file now
+    if OUTLINER_ORDER in root:
+        del root[OUTLINER_ORDER]
 
     return report, (changed and (derived.structural or bool(derived.converted))) or blockbench_changed

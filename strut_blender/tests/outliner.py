@@ -234,6 +234,64 @@ def main():
     bpy.ops.strut.delete_item(key=gone)
     check('a cube deleted', gone not in sent(root).nodes)
 
+    # dragging rows onto rows
+    def fresh():
+        outliner.picked.clear()
+        outliner.deselect_all(bpy.context)
+        bpy.context.view_layer.objects.active = root
+        outliner.refresh(bpy.context, force=True)
+
+    fresh()
+    nodes = outliner.state['nodes']
+    cube_groups = [k for k, n in nodes.items() if n['kind'] == 'group' and any(nodes[c]['kind'] == 'cube' for c in outliner.state['children'].get(k, []))]
+    ga, gb = cube_groups[0], cube_groups[1]
+    ca = next(c for c in outliner.state['children'][ga] if nodes[c]['kind'] == 'cube')
+    cb = next(c for c in outliner.state['children'][gb] if nodes[c]['kind'] == 'cube')
+    before = sent(root)
+    outliner.drop(bpy.context, ca, cb)
+    after = sent(root)
+    kids = after.children.get(gb, [])
+    check('a cube dropped on a cube of another group: in that group, just after it', after.parent(ca) == gb and cb in kids
+          and kids.index(ca) == kids.index(cb) + 1 and close(after.data(ca)['from'], before.data(ca)['from']), kids[:6])
+    rows_now = [r.key for r in rows()]
+    check('and the outliner shows it there', rows_now.index(ca) == rows_now.index(cb) + 1)
+
+    fresh()
+    kids = outliner.state['children'][gb]
+    first, last = kids[0], kids[-1]
+    outliner.drop(bpy.context, last, first, before=True)
+    after = sent(root)
+    check('Ctrl: dropped before a part, first in its group', after.children.get(gb, [])[0] == last, after.children.get(gb, [])[:3])
+
+    fresh()
+    leaf_groups = [k for k, n in outliner.state['nodes'].items() if n['kind'] == 'group' and k not in (ga, gb)
+                   and gb not in outliner.descendants(k) and k not in outliner.descendants(gb)]
+    moved_group = leaf_groups[0]
+    outliner.drop(bpy.context, moved_group, gb)
+    after = sent(root)
+    check('a group dropped on a group goes in it, last', after.parent(moved_group) == gb and after.children[gb][-1] == moved_group)
+
+    fresh()
+    try:
+        outliner.drop(bpy.context, gb, moved_group)
+        refused = False
+    except ValueError:
+        refused = True
+
+    check('a group cannot go into what is in it', refused and sent(root).parent(moved_group) == gb)
+
+    fresh()
+    bpy.ops.strut.add_mesh(name='dragged', size=2, parent='', in_parent=True)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    fresh()
+    mesh_key = 'obj:dragged'
+    outliner.drop(bpy.context, mesh_key, ca, before=True)
+    after = sent(root)
+    u = bpy.data.objects['dragged'].get(importer.UUID)
+    kids = after.children.get(gb, [])
+    check('a new mesh dragged keeps the uuid it was given, and its place', u in after.nodes and after.parent(u) == gb and kids.index(u) + 1 == kids.index(ca),
+          kids[:6])
+
     print('FAILURES', len(failures), flush=True)
     sys.exit(1 if failures else 0)
 

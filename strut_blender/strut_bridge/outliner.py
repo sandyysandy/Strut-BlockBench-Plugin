@@ -7,12 +7,15 @@ Clicking works as in Blockbench: a group selects everything in it, a cube is sel
 a mesh is selected (or edited, in Edit Mode). The tools beside it add groups and meshes, turn cubes into one mesh and move parts between groups
 """
 
+import json
+import time
+
 import bmesh
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
-from . import bb, importer, link
+from . import bb, exporter, importer, link
 
 # Blockbench's marker colours, as the nearest of Blender's coloured collection icons
 GROUP_ICONS = ['COLLECTION_COLOR_05', 'COLLECTION_COLOR_03', 'COLLECTION_COLOR_02', 'COLLECTION_COLOR_01', 'COLLECTION_COLOR_06',
@@ -35,6 +38,8 @@ class StrutRow(bpy.types.PropertyGroup):
     has_children: BoolProperty()
     is_open: BoolProperty()
     color: IntProperty(default=-1)
+    # the row's button: Blender drags a toggle over the rows it passes, which is how a row is dragged onto another
+    on: BoolProperty(update=lambda self, context: on_row_toggle(self, context))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -95,7 +100,7 @@ def nodes_of(root):
 
     def add(key, kind, label, parent, sort, **extra):
         nodes[key] = dict(kind=kind, label=label, parent=parent, sort=sort, obj=extra.get('obj', ''), bone=extra.get('bone', ''),
-                          cube=extra.get('cube', 0), color=extra.get('color', -1), open=extra.get('open', False))
+                          cube=extra.get('cube', 0), color=extra.get('color', -1), open=extra.get('open', False), uuid=extra.get('uuid') or '')
 
     if rig is not None:
         for bone in rig.data.bones:
@@ -103,7 +108,7 @@ def nodes_of(root):
             data = data_of(u) if u else {}
             color = data.get('color', -1)
             add(bone_key(rig, bone), 'group', bone.name, bone_key(rig, bone.parent) if bone.parent else None, order.get(u, 1e9),
-                obj=rig.name, bone=bone.name, color=color if isinstance(color, int) else -1, open=bool(data.get('isOpen', False)))
+                obj=rig.name, bone=bone.name, color=color if isinstance(color, int) else -1, open=bool(data.get('isOpen', False)), uuid=u)
 
     def parent_key(obj):
         p = obj.parent
@@ -134,7 +139,7 @@ def nodes_of(root):
                     continue
 
                 key = u if u not in nodes else f"{u}:{obj.name}"
-                add(key, 'cube', data_of(u).get('name') or 'cube', parent, order.get(u, 1e9), obj=obj.name, cube=c)
+                add(key, 'cube', data_of(u).get('name') or 'cube', parent, order.get(u, 1e9), obj=obj.name, cube=c, uuid=u)
 
             continue
 
@@ -146,14 +151,22 @@ def nodes_of(root):
             k = 'other'
 
         data = data_of(obj.get(importer.UUID)) if obj.get(importer.UUID) else {}
-        add(object_key(obj), k, obj.name, parent_key(obj), sort, obj=obj.name, open=bool(data.get('isOpen', False)))
+        add(object_key(obj), k, obj.name, parent_key(obj), sort, obj=obj.name, open=bool(data.get('isOpen', False)), uuid=obj.get(importer.UUID))
 
         if obj.type == 'ARMATURE':
             for bone in obj.data.bones:
                 parent = bone_key(obj, bone.parent) if bone.parent else object_key(obj)
-                add(bone_key(obj, bone), 'bone', bone.name, parent, order.get(bone.get(importer.UUID), 1e9), obj=obj.name, bone=bone.name)
+                add(bone_key(obj, bone), 'bone', bone.name, parent, order.get(bone.get(importer.UUID), 1e9), obj=obj.name, bone=bone.name,
+                    uuid=bone.get(importer.UUID))
 
     return nodes
+
+
+def outliner_order(root):
+    try:
+        return json.loads(root.get(importer.OUTLINER_ORDER) or '{}')
+    except ValueError:
+        return {}
 
 
 def rows_of(root, text):
@@ -164,8 +177,12 @@ def rows_of(root, text):
         parent = n['parent'] if n['parent'] in nodes else None
         children.setdefault(parent, []).append(key)
 
-    for keys in children.values():
-        keys.sort(key=lambda k: (nodes[k]['sort'], nodes[k]['label']))
+    # the model's order, but where the artist put things in another order here (by dragging), theirs
+    overrides = outliner_order(root)
+
+    for pkey, keys in children.items():
+        place = {u: i for i, u in enumerate(overrides.get('' if pkey is None else nodes[pkey]['uuid'], []))}
+        keys.sort(key=lambda k: (0, place[nodes[k]['uuid']], 0, '') if nodes[k]['uuid'] in place else (1, 0, nodes[k]['sort'], nodes[k]['label']))
 
     text = text.strip().lower()
     shown = None
@@ -243,7 +260,7 @@ def refresh(context=None, force=False):
 
 def tick():
     try:
-        if not bpy.app.background:
+        if not bpy.app.background and not drag['active']:
             sync(bpy.context)
             refresh()
     except Exception as e:  # a timer that raises is removed: keep it running
@@ -361,6 +378,208 @@ def sync(context):
         reveal_key(context, active)
     else:
         link.tag_redraw()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+# Clicking and dragging rows
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+
+drag = {'active': False, 'source': None, 'target': None, 'count': 0, 'busy': False, 'since': 0.0}
+
+
+def row_index(context, key):
+    return next((i for i, r in enumerate(context.scene.strut_rows) if r.key == key), -1)
+
+
+def on_row_toggle(row, context):
+    """A row's button pressed (a press starts a click or a drag), or dragged over (the drag is over this row now)"""
+    if drag['busy'] or not row.on:
+        return
+
+    key = row.key
+
+    if not drag['active']:
+        drag.update(active=True, source=key, target=key, count=1, since=time.time())
+
+        try:
+            bpy.ops.strut.outliner_drag('INVOKE_DEFAULT')
+        except RuntimeError:
+            drag['active'] = False
+
+        return
+
+    previous = drag['target']
+    drag['target'] = key
+    drag['count'] += 1
+
+    # only the row under the mouse is shown pressed
+    if previous != key:
+        rows = context.scene.strut_rows
+        i = row_index(context, previous)
+
+        if i >= 0:
+            drag['busy'] = True
+            rows[i].on = False
+            drag['busy'] = False
+
+    try:
+        context.workspace.status_text_set(drop_text(key))
+    except (AttributeError, RuntimeError):
+        pass
+
+
+def drop_text(target):
+    node = state['nodes'].get(target)
+    source = state['nodes'].get(drag['source'])
+
+    if node is None or source is None or target == drag['source']:
+        return 'Strut: drop it on a group to put it in, or on a part to put it after that part'
+
+    if node['kind'] == 'group':
+        return f"Strut: release to put {source['label']} in {node['label']}  (Shift: after {node['label']}; Ctrl: before it)"
+
+    return f"Strut: release to put {source['label']} after {node['label']}  (Ctrl: before it)"
+
+
+def end_drag(context):
+    drag.update(active=False, busy=True)
+
+    for r in context.scene.strut_rows:
+        if r.on:
+            r.on = False
+
+    drag['busy'] = False
+
+    try:
+        context.workspace.status_text_set(None)
+    except (AttributeError, RuntimeError):
+        pass
+
+
+class STRUT_OT_outliner_drag(bpy.types.Operator):
+    """Watches a press on a row: let go there and it is a click, let go on another row and it is dropped there"""
+    bl_idname = 'strut.outliner_drag'
+    bl_label = 'Drag in the Outliner'
+    bl_options = {'INTERNAL'}
+
+    def invoke(self, context, event):
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if not drag['active']:
+            return {'FINISHED', 'PASS_THROUGH'}
+
+        if event.type == 'ESC' or event.type == 'RIGHTMOUSE' or (event.type == 'LEFTMOUSE' and event.value == 'PRESS') \
+                or time.time() - drag['since'] > 120:
+            end_drag(context)
+            return {'CANCELLED', 'PASS_THROUGH'}
+
+        # let go where it was pressed: a click (Blender is not dragging the toggle yet, so the release comes here)
+        if event.type == 'LEFTMOUSE' and event.value == 'RELEASE' and drag['count'] <= 1:
+            source = drag['source']
+            end_drag(context)
+            i = row_index(context, source)
+
+            if i >= 0:
+                if event.ctrl:
+                    bpy.ops.strut.outliner_rename('INVOKE_DEFAULT', index=i)
+                else:
+                    bpy.ops.strut.outliner_click(index=i, extend=event.shift)
+
+            return {'FINISHED', 'PASS_THROUGH'}
+
+        # while Blender drags the toggle over the rows, nothing comes here; the first thing after is when it was let go
+        if drag['count'] > 1 and event.type in ('MOUSEMOVE', 'LEFTMOUSE', 'INBETWEEN_MOUSEMOVE'):
+            source, target = drag['source'], drag['target']
+            end_drag(context)
+
+            if target != source:
+                try:
+                    drop(context, source, target, before=event.ctrl, beside=event.shift)
+                except Exception as e:  # noqa: BLE001 (the artist is told, nothing is left half done in the UI)
+                    self.report({'WARNING'}, f"Could not move it: {e}")
+
+            return {'FINISHED', 'PASS_THROUGH'}
+
+        return {'PASS_THROUGH'}
+
+
+def uuid_of(key):
+    """The uuid a row's part is sent as: given one now if it was made in Blender, so the order can name it"""
+    node = state['nodes'].get(key)
+
+    if node is None:
+        return None
+
+    if node['uuid']:
+        return node['uuid']
+
+    obj = bpy.data.objects.get(node['obj'])
+
+    if obj is None:
+        return None
+
+    target = obj.data.bones.get(node['bone']) if node['kind'] in ('group', 'bone') else obj
+
+    if target is None:
+        return None
+
+    target[importer.UUID] = exporter.new_uuid()
+    node['uuid'] = target[importer.UUID]
+
+    return node['uuid']
+
+
+def drop(context, source, target, before=False, beside=False):
+    """Moves what was dragged (the source, or everything picked with it) onto target: into it when it is a group, else beside it"""
+    nodes = state['nodes']
+    root, rig = model_root_rig(context)
+    t = nodes.get(target)
+
+    if t is None or source not in nodes or rig is None:
+        return False
+
+    # what is dragged: the row, and what is picked or selected with it when it is one of them
+    movable = ('group', 'cube', 'mesh', 'armature', 'other')
+    selected = [object_key(o) for o in context.selected_objects]
+    moving = [source] + (sorted(picked) if source in picked else []) + (selected if source in selected else [])
+    moving = [k for k in dict.fromkeys(moving) if nodes.get(k, {}).get('kind') in movable]
+
+    if t['kind'] == 'group' and not before and not beside:
+        parent_key, anchor = target, None
+    else:
+        parent_key, anchor = t['parent'], target
+
+    if parent_key is not None and nodes.get(parent_key, {}).get('kind') != 'group':
+        raise ValueError('parts can be put only in groups or at the model\'s top')
+
+    # a group cannot go into itself
+    k = parent_key
+
+    while k is not None:
+        if k in moving:
+            raise ValueError('a group cannot go into itself')
+
+        k = nodes[k]['parent'] if nodes[k]['parent'] in nodes else None
+
+    bone = nodes[parent_key]['bone'] if parent_key else ''
+    siblings = [k for k in state['children'].get(parent_key, []) if k not in moving]
+    at = len(siblings) if anchor is None or anchor not in siblings else siblings.index(anchor) + (0 if before else 1)
+    order = siblings[:at] + moving + siblings[at:]
+    uuids = [uuid_of(k) for k in order]
+
+    move_keys(context, moving, bone)
+
+    overrides = outliner_order(root)
+    overrides['' if parent_key is None else uuid_of(parent_key)] = [u for u in uuids if u]
+    root[importer.OUTLINER_ORDER] = json.dumps(overrides)
+    link.dirty.add(root.name)
+
+    refresh(context, force=True)
+    reveal_key(context, source if source in state['nodes'] else target)
+
+    return True
 
 
 def descendants(key):
@@ -1109,56 +1328,63 @@ class STRUT_OT_move_to_group(bpy.types.Operator):
     def execute(self, context):
         root, rig = model_root_rig(context)
         target = '' if self.target == '/' else self.target
-        was_edit = context.mode == 'EDIT_MESH'
         chosen_cubes = {} if self.key else cubes_picked(context)
-        to_object_mode(context)
         keys = [self.key] if self.key else list(picked) + [object_key(o) for o in context.selected_objects]
-        nodes = state['nodes']
-        groups, objects = [], []
-
-        for k in keys:
-            node = nodes.get(k)
-
-            if node is None:
-                continue
-
-            if node['kind'] == 'group':
-                groups.append(node['bone'])
-            elif node['kind'] == 'cube':
-                chosen_cubes.setdefault(node['obj'], set()).add(node['cube'])
-            elif node['kind'] in ('mesh', 'armature', 'other'):
-                objects.append(bpy.data.objects.get(node['obj']))
-
-        moved = 0
-
-        for obj in objects:
-            if obj is not None and obj not in (root, rig):
-                hang_on(obj, rig, target, root)
-                moved += 1
-
-        if chosen_cubes:
-            moved += move_cubes(context, chosen_cubes, rig, target, root)
-
-        groups = [g for g in dict.fromkeys(groups) if g in rig.data.bones and g != target
-                  and not (target and rig.data.bones[target] in [rig.data.bones[g]] + list(rig.data.bones[g].children_recursive))]
-
-        if groups:
-            with rig_edit(context, rig):
-                for g in groups:
-                    rig.data.edit_bones[g].parent = rig.data.edit_bones[target] if target else None
-
-            moved += len(groups)
+        moved = move_keys(context, keys, target, chosen_cubes)
 
         if target:
             reveal_key(context, bone_key(rig, rig.data.bones[target]))
-
-        if was_edit:
-            context.view_layer.update()
 
         refresh(context, force=True)
         self.report({'INFO'}, f"{moved} moved into {target or 'the model'}")
 
         return {'FINISHED'} if moved else {'CANCELLED'}
+
+
+def move_keys(context, keys, target, chosen_cubes=None):
+    """Moves the parts and groups named by keys into the group target ('' for the model's top), each kept where it is in the world"""
+    root, rig = model_root_rig(context)
+    chosen_cubes = dict(chosen_cubes or {})
+    to_object_mode(context)
+    nodes = state['nodes']
+    groups, objects = [], []
+
+    for k in keys:
+        node = nodes.get(k)
+
+        if node is None:
+            continue
+
+        if node['kind'] == 'group':
+            groups.append(node['bone'])
+        elif node['kind'] == 'cube':
+            chosen_cubes.setdefault(node['obj'], set()).add(node['cube'])
+        elif node['kind'] in ('mesh', 'armature', 'other'):
+            objects.append(bpy.data.objects.get(node['obj']))
+
+    moved = 0
+
+    for obj in objects:
+        if obj is not None and obj not in (root, rig) and obj.get(importer.KIND) != 'cubes':
+            hang_on(obj, rig, target, root)
+            moved += 1
+
+    if chosen_cubes:
+        moved += move_cubes(context, chosen_cubes, rig, target, root)
+
+    groups = [g for g in dict.fromkeys(groups) if g in rig.data.bones and g != target
+              and not (target and rig.data.bones[target] in [rig.data.bones[g]] + list(rig.data.bones[g].children_recursive))]
+
+    if groups:
+        with rig_edit(context, rig):
+            for g in groups:
+                rig.data.edit_bones[g].parent = rig.data.edit_bones[target] if target else None
+
+        moved += len(groups)
+
+    context.view_layer.update()
+
+    return moved
 
 
 class rig_edit:
@@ -1475,7 +1701,7 @@ class STRUT_UL_outliner(bpy.types.UIList):
             icon = ICONS.get(item.kind, 'DOT')
 
         selected = row_selected(context, item)
-        row.operator('strut.outliner_click', text=item.label, icon=icon, emboss=selected, depress=selected).index = index
+        row.prop(item, 'on', text=item.label, icon=icon, toggle=True, emboss=selected)
 
         if item.kind in ('group', 'mesh', 'armature', 'other'):
             eye = split.row()
@@ -1605,7 +1831,7 @@ def on_filter(self, context):
     refresh(context, force=True)
 
 
-CLASSES = (StrutRow, STRUT_OT_outliner_click, STRUT_OT_outliner_rename, STRUT_OT_outliner_fold, STRUT_OT_outliner_fold_all, STRUT_OT_outliner_eye,
+CLASSES = (StrutRow, STRUT_OT_outliner_drag, STRUT_OT_outliner_click, STRUT_OT_outliner_rename, STRUT_OT_outliner_fold, STRUT_OT_outliner_fold_all, STRUT_OT_outliner_eye,
            STRUT_OT_add_group, STRUT_OT_add_mesh, STRUT_OT_to_mesh, STRUT_OT_move_to_group, STRUT_OT_show_kind, STRUT_OT_group_pivot,
            STRUT_OT_delete_group, STRUT_OT_delete_item, STRUT_OT_group_contents, STRUT_OT_edit_item, STRUT_UL_outliner)
 

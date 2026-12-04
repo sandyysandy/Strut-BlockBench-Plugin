@@ -71,6 +71,8 @@ The **Strut** tab in the 3D view's sidebar (press N) shows the model and whether
 | click a cube | Edit Mode with just that cube selected: move, turn or scale it and it stays a cube. |
 | click a mesh | Selects it (in Edit Mode: edits it). |
 | click a bone | Selects it; in Weight Paint Mode, paints its weights. |
+| drag a row onto a group | Puts it (and whatever is picked or selected with it) in that group, last. Hold Shift as you let go to put it after the group instead, Ctrl to put it before. |
+| drag a row onto a part | Puts it just after that part, in the same group (Ctrl: just before). The status bar says where it will go. Everything stays where it is in the 3D view, and the new order is sent to Blockbench. |
 | Shift+click | Adds to the selection. |
 | right-click | What can be done with it: rename, move the group, select or edit its contents, move its pivot (to the 3D cursor or the middle of its contents, leaving everything else where it is), add a group or mesh inside, move it to another group, fold, hide, delete (a group deleted keeps its contents, in the group around it). |
 | Ctrl+click | Renames it (cubes keep their Blockbench names). |
