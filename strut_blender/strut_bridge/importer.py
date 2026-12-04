@@ -661,6 +661,8 @@ def import_model(context, path, name=None, collection=None):
     frames = group_frames(tree)
     rig, group_bones = build_rig(context, name, tree, frames, rig_coll)
     rig.parent = root
+    # the groups' bones carry the model's parts; they are not drawn (the Strut outliner shows the groups)
+    rig.hide_set(True)
     rig.matrix_parent_inverse = Matrix.Identity(4)
     rig.matrix_basis = Matrix.Identity(4)
 

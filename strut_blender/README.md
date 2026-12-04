@@ -24,13 +24,7 @@ Everything else in the file stays as Blockbench left it: animations, physics, sc
 - Only a cube that is no longer a box (for example, one corner pulled out) becomes a mesh. The report names each one.
 - **Select Whole Cubes**, in the Strut panel in Edit Mode, grows the selection to whole cubes.
 
-**Groups are bones.** Each model has one armature, "*name* groups", whose bones are the model's groups, in Blockbench's hierarchy. Every cube object, mesh and armature hangs from its group's bone, so the Outliner shows the model as Blockbench does, and a group behaves as it does in Blockbench:
-
-- In **Pose Mode** on that armature, moving, turning or scaling a group's bone (G, R, S) carries everything in the group with it: its cubes, its meshes and its subgroups. Alt+G and Alt+R undo a move.
-- In **Edit Mode** on it, you move the group's bone alone (its pivot); select its children too (Shift+G > Children) to move them with it.
-- Rename a bone to rename the group; parent it to another bone to move the group in the hierarchy; add a bone to add a group.
-
-The model's parts are in three collections, **cubes**, **meshes** and **rig**, which you can show or hide at once.
+**Groups stay groups.** Blender has no groups like Blockbench's, so behind the scenes each group is a bone of a hidden armature, "*name* groups", and every part hangs from its group's bone. You don't need to touch it: the **Strut outliner** shows the model as Blockbench does (see below).
 
 **Blockbench's own changes are kept.** Say you change something in Blockbench while the model is open in Blender. When you then send from Blender, only what you changed in Blender is written over the file; Blockbench's changes since are merged in. A `.bak` copy of the file from before each send is kept beside it.
 
@@ -67,18 +61,26 @@ The **Strut** tab in the 3D view's sidebar (press N) shows the model and whether
 | **Check** | Shows what a send would do, without writing anything. |
 | **Open in Blockbench** | Opens the file with the program set for `.bbmodel` files. |
 
-Under the buttons, **Cubes**, **Meshes** and **Groups** show or hide every part of that kind. With a part selected, the panel names the group it is in, with a button that selects that group.
+**The Strut workspace.** Opening a model switches Blender to the **Strut** workspace: the 3D view, with the Strut sidebar open, and a UV editor on the right showing the model's texture. **Options > Strut Workspace** brings it back. Blender's other workspaces are left as they are.
 
-The **Groups** section lists the model's groups as Blockbench does:
+**The outliner** in the sidebar lists the model as Blockbench does: its groups in their Blockbench colours, its cubes, meshes, armatures and bones, in the model's order, folded as Blockbench had them.
 
-| In the list | What it does |
+| In the outliner | What it does |
 | --- | --- |
-| a group's name | Selects the group, in Pose Mode, ready to move. Shift+click adds it to the selection. Ctrl+click selects the parts in it instead. |
-| the triangle | Folds or unfolds its subgroups. Shift+click folds all of them. |
-| the eye | Hides or shows the group with everything in it. This is for Blender only; the eye in Blockbench is left as it is. |
-| **Move Groups** | Pose Mode on the groups' armature. |
-| **Contents** | Selects everything in the selected groups, their subgroups' parts too. |
-| **Isolate** | Shows only the selected groups (Blender's Local View, which changes nothing in the model). **Show All** goes back. |
+| click a group | Selects everything in it (in Edit Mode: edits all of its meshes and cubes). |
+| click a cube | Edit Mode with just that cube selected: move, turn or scale it and it stays a cube. |
+| click a mesh | Selects it (in Edit Mode: edits it). |
+| click a bone | Selects it; in Weight Paint Mode, paints its weights. |
+| Shift+click | Adds to the selection. |
+| Ctrl+click | Renames it (cubes keep their Blockbench names). |
+| the triangle | Folds or unfolds it. Shift+click folds or unfolds everything in it. |
+| the eye | Hides or shows it with everything in it. This is for Blender only; the eye in Blockbench is left as it is. |
+| **Cubes**, **Meshes**, **Bones** | Show or hide every part of that kind. |
+| the search field | Shows only what matches, and the groups it is in. |
+| **+ Group** | Adds a group inside the group picked, at its pivot. |
+| **+ Mesh** | Adds a box mesh in the group picked, at its pivot, ready to edit. |
+| **To Mesh** | Makes the cubes picked (in Edit Mode: the cubes your selection touches) into one mesh. Corners where they meet are joined, the faces where they touch are removed, and their UVs and textures come along. In Blockbench, the mesh takes the cubes' place. |
+| the arrow | Moves what is selected, and the groups picked, into another group. |
 
 You can also open a model with File > Import > Blockbench Model (.bbmodel).
 
@@ -127,12 +129,14 @@ blender --background --factory-startup --python tests/edits.py
 blender --background --factory-startup --python tests/bridge.py
 blender --background --factory-startup --python tests/groups.py
 blender --background --factory-startup --python tests/tools.py
+blender --background --factory-startup --python tests/outliner.py
 ```
 
 - `roundtrip.py`: every sample model, read and sent back untouched, must equal its file exactly.
 - `edits.py`: makes real edits (cubes moved and turned, UVs, deleted faces, a cube that is no longer a box, mesh vertices, weights, bones, texture paint, duplicates) while Blockbench changes the file meanwhile. Each edit must land as Blockbench would have it, and nothing else may change.
 - `groups.py`: a group moved in Pose Mode or in Edit Mode carries its cubes, meshes and subgroups, and nothing else moves.
-- `tools.py`: the panel's group tools select, isolate and hide what they should, and change nothing that is sent.
+- `tools.py`: the group tools select, isolate and hide what they should, and change nothing that is sent.
+- `outliner.py`: the outliner lists the whole model in its order; search, folding and clicking work as in Blockbench; cubes made into one mesh, new groups and meshes, moves between groups and renames are sent as Blockbench would have them.
 - `bridge.py`: the status files, reading Blockbench's saves, holding them while something is unsent, merging on send, a model handed over by Blockbench, and what a reload keeps.
 
 The sample models come from the folder in `STRUT_TEST_MODELS` (see `tests/harness.py`).

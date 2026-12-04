@@ -14,7 +14,7 @@ import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import exporter, importer, link
+from . import exporter, importer, link, outliner, workspace
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -38,6 +38,7 @@ class STRUT_OT_import(bpy.types.Operator, ImportHelper):
             return {'CANCELLED'}
 
         link.frame_view(root)
+        workspace.setup(root)
         self.report({'INFO'}, f"Opened {os.path.basename(self.filepath)}" if new else f"{os.path.basename(self.filepath)} is already open here")
 
         return {'FINISHED'}
@@ -68,6 +69,7 @@ class STRUT_OT_open_linked(bpy.types.Operator):
                 try:
                     root, _ = link.open_model(bpy.context, path)
                     link.frame_view(root)
+                    workspace.setup(root)
                 except (OSError, ValueError, KeyError) as e:
                     print('Strut Bridge: could not open', path, e)
 
@@ -527,8 +529,7 @@ class STRUT_PT_panel(bpy.types.Panel):
             return
 
         box = layout.box()
-        box.label(text=root.name, icon='OUTLINER_OB_ARMATURE')
-        box.label(text=os.path.basename(root.get(importer.PATH, '')), icon='FILE')
+        box.label(text=os.path.basename(root.get(importer.PATH, '')) or root.name, icon='FILE')
 
         if root.name in link.stale:
             status, icon = 'Blockbench saved too: Send merges both', 'ERROR'
@@ -542,10 +543,11 @@ class STRUT_PT_panel(bpy.types.Panel):
         col = layout.column(align=True)
         col.scale_y = 1.4
         col.operator('strut.send', icon='EXPORT')
-        row = layout.row(align=True)
+        row = col.row(align=True)
+        row.scale_y = 0.75
         row.operator('strut.reload', icon='FILE_REFRESH', text='Reload')
         row.operator('strut.check', icon='VIEWZOOM', text='Check')
-        layout.operator('strut.show_file', icon='WINDOW')
+        row.operator('strut.show_file', icon='WINDOW', text='Blockbench')
 
         if root.get(link.STATUS):
             layout.label(text=root[link.STATUS])
@@ -561,113 +563,46 @@ class STRUT_PT_panel(bpy.types.Panel):
             if len(warnings) > 8:
                 wbox.label(text=f"and {len(warnings) - 8} more (see the Info editor)")
 
-        # each kind of part shown or hidden at once
-        row = layout.row(align=True)
 
-        for part, label, icon in (('cubes', 'Cubes', 'MESH_CUBE'), ('meshes', 'Meshes', 'MESH_DATA'), ('rig', 'Groups', 'BONE_DATA')):
-            layer = link.part_layer(context, root, part)
 
-            if layer is not None:
-                row.prop(layer, 'hide_viewport', text=label, icon=icon, toggle=True, invert_checkbox=True)
+class STRUT_PT_outliner(bpy.types.Panel):
+    bl_label = 'Outliner'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'Strut'
 
-        obj = context.active_object
-        rig = link.rig_of(root)
+    @classmethod
+    def poll(cls, context):
+        return link.active_root(context) is not None
 
-        if obj is not None and rig is not None and obj.parent == rig and obj.parent_type == 'BONE' and obj.parent_bone in rig.data.bones:
-            row = layout.row()
-            row.label(text=f"In group {obj.parent_bone}", icon='GROUP_BONE')
-            row.operator('strut.pick_group', text='', icon='RESTRICT_SELECT_OFF').bone = obj.parent_bone
+    def draw(self, context):
+        layout = self.layout
 
         if context.edit_object is not None and context.edit_object.get(importer.KIND) == 'cubes':
-            layout.separator()
-            layout.label(text='Cubes')
-            layout.operator('strut.select_cubes', icon='MESH_CUBE')
-            layout.label(text='Moved, turned or scaled whole, a cube stays one.')
+            box = layout.box()
+            box.label(text='Moved whole, a cube stays a cube', icon='MESH_CUBE')
+            box.operator('strut.select_cubes', icon='MESH_CUBE')
 
+        outliner.draw_outliner(layout, context)
+
+
+class STRUT_PT_options(bpy.types.Panel):
+    bl_label = 'Options'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'Strut'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator('strut.workspace', icon='WORKSPACE')
         p = link.prefs()
 
         if p is not None:
-            layout.separator()
             col = layout.column(heading='Automatically')
             col.prop(p, 'auto_reload')
             col.prop(p, 'send_on_save')
             col.prop(p, 'send_on_edit_exit')
-
-
-class STRUT_PT_groups(bpy.types.Panel):
-    bl_label = 'Groups'
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = 'Strut'
-    bl_parent_id = 'STRUT_PT_panel'
-
-    @classmethod
-    def poll(cls, context):
-        return model_rig(context)[1] is not None
-
-    def draw(self, context):
-        layout = self.layout
-        rig = model_rig(context)[1]
-        posing = context.mode == 'POSE' and context.active_object == rig
-
-        row = layout.row(align=True)
-        row.operator('strut.edit_groups', icon='POSE_HLT', text='Move', depress=posing)
-        row.operator('strut.select_contents', icon='RESTRICT_SELECT_OFF', text='Contents')
-        space = context.space_data
-        local = space is not None and space.type == 'VIEW_3D' and space.local_view is not None
-        row.operator('strut.isolate', icon='HIDE_OFF' if local else 'VIS_SEL_11', text='Show All' if local else 'Isolate', depress=local)
-
-        if posing:
-            col = layout.column(align=True)
-            col.scale_y = 0.8
-            col.label(text='G, R, S move a group and all in it.', icon='INFO')
-            col.label(text='Alt+G, Alt+R clear a move.', icon='BLANK1')
-
-        tree = layout.column(align=True)
-        shown = [0]
-
-        def draw_bone(bone, depth):
-            if shown[0] >= 400:
-                return
-
-            shown[0] += 1
-            pose = rig.pose.bones[bone.name]
-            split = tree.split(factor=0.9, align=True)
-            row = split.row(align=True)
-            row.alignment = 'LEFT'
-
-            if depth:
-                pad = row.row()
-                pad.ui_units_x = depth * 0.6
-                pad.label(text='')
-
-            if bone.children:
-                fold = row.operator('strut.fold_group', text='', emboss=False,
-                                    icon='DISCLOSURE_TRI_RIGHT' if (rig.name, bone.name) in folded else 'DISCLOSURE_TRI_DOWN')
-                fold.bone = bone.name
-            else:
-                row.label(text='', icon='BLANK1')
-
-            pick = row.operator('strut.pick_group', text=bone.name, emboss=pose.select, depress=pose.select,
-                                icon='GROUP_BONE' if bone.children else 'BONE_DATA')
-            pick.bone = bone.name
-            hidden = group_hidden(rig, bone.name)
-            eye = split.row()
-            eye.alignment = 'RIGHT'
-            eye.operator('strut.show_group', text='', emboss=False, icon='HIDE_ON' if hidden else 'HIDE_OFF').bone = bone.name
-
-            if (rig.name, bone.name) not in folded:
-                for child in bone.children:
-                    draw_bone(child, depth + 1)
-
-        for bone in rig.data.bones:
-            if bone.parent is None:
-                draw_bone(bone, 0)
-
-        if shown[0] >= 400:
-            layout.label(text='More groups: see the Outliner', icon='INFO')
-
-        layout.label(text='Click: select. Shift: add. Ctrl: select its parts.')
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -703,7 +638,7 @@ def menu_file(self, context):
 
 CLASSES = (STRUT_OT_import, STRUT_OT_open_linked, STRUT_OT_send, STRUT_OT_reload, STRUT_OT_check, STRUT_OT_show_file, STRUT_OT_select_cubes,
            STRUT_OT_edit_groups, STRUT_OT_pick_group, STRUT_OT_select_contents, STRUT_OT_isolate, STRUT_OT_show_group, STRUT_OT_fold_group,
-           STRUT_PT_panel, STRUT_PT_groups, StrutPreferences)
+           workspace.STRUT_OT_workspace, STRUT_PT_panel, STRUT_PT_outliner, STRUT_PT_options, StrutPreferences)
 
 
 def register():
@@ -712,11 +647,13 @@ def register():
 
     bpy.types.TOPBAR_MT_file_import.append(menu_import)
     bpy.types.TOPBAR_MT_file.append(menu_file)
+    outliner.register()
     link.register()
 
 
 def unregister():
     link.unregister()
+    outliner.unregister()
     bpy.types.TOPBAR_MT_file.remove(menu_file)
     bpy.types.TOPBAR_MT_file_import.remove(menu_import)
 
