@@ -9153,30 +9153,33 @@ let onSelectProject = null;
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Native access, asked for once, with the reason
 // ---------------------------------------------------------------------------------------------------------------------------------------------
+/**
+ * Blockbench's gate to Node's modules. It is no global: Blockbench hands it to the plugin's code as a parameter (the code runs inside
+ * {@code new Function('requireNativeModule', 'require', code)}), so it is reached by its bare name; a test may put one on globalThis instead
+ */
+function native(name, options) {
+    const gate = typeof requireNativeModule === 'function' ? requireNativeModule : G.requireNativeModule;
+    if (typeof gate !== 'function')
+        throw new Error('Blockbench gives this plugin no access to native modules (requireNativeModule is missing)');
+    return gate(name, options);
+}
 function nativeFs(ask = true) {
-    var _a;
-    try {
-        return (_a = G.requireNativeModule) === null || _a === void 0 ? void 0 : _a.call(G, 'fs', {
-            message: 'To hand the model to Blender and see when Blender sends it back, Strut Toolkit reads and writes the model\'s file and small status files in your temp folder.',
-            optional: true,
-            show_permission_dialog: ask,
-        });
-    }
-    catch (_b) {
-        return undefined;
-    }
+    return native('fs', {
+        message: 'To hand the model to Blender and see when Blender sends it back, Strut Toolkit reads and writes the model file and small status files in your temp folder.',
+        optional: true,
+        show_permission_dialog: ask,
+    });
 }
 function nativeChild() {
-    var _a;
-    try {
-        return (_a = G.requireNativeModule) === null || _a === void 0 ? void 0 : _a.call(G, 'child_process', { message: 'To start Blender with your model, and to install the Strut Bridge add-on into it.', optional: true });
-    }
-    catch (_b) {
-        return undefined;
-    }
+    return native('child_process', { message: 'To start Blender with your model, and to install the Strut Bridge add-on into it.', optional: true });
 }
-const pathModule = () => { var _a; return (_a = G.requireNativeModule) === null || _a === void 0 ? void 0 : _a.call(G, 'path'); };
-const cryptoModule = () => { var _a; return (_a = G.requireNativeModule) === null || _a === void 0 ? void 0 : _a.call(G, 'crypto'); };
+const pathModule = () => native('path');
+const cryptoModule = () => native('crypto');
+/** Says why Edit in Blender stopped, rather than doing nothing */
+function failed(why) {
+    console.error('Strut Toolkit, Edit in Blender:', why);
+    Blockbench.showMessageBox({ title: 'Edit in Blender', message: why });
+}
 function platform() {
     var _a, _b, _c, _d;
     return (_d = (_b = (_a = G.SystemInfo) === null || _a === void 0 ? void 0 : _a.platform) !== null && _b !== void 0 ? _b : (_c = G.process) === null || _c === void 0 ? void 0 : _c.platform) !== null && _d !== void 0 ? _d : 'win32';
@@ -9336,7 +9339,7 @@ async function editInBlender() {
         return;
     const fs = nativeFs();
     if (!fs)
-        return;
+        return failed('Strut Toolkit needs to access files to hand the model to Blender, and that was denied. Use Edit in Blender again and allow it.');
     const modelPath = Project.save_path;
     watch(Project, modelPath, fs);
     const plan = (0,_bridgeLogic__WEBPACK_IMPORTED_MODULE_0__.planEdit)(readSession(fs, modelPath), readInstances(fs), now());
@@ -9364,7 +9367,7 @@ async function editInBlender() {
     }
     const child = nativeChild();
     if (!child)
-        return;
+        return failed('Strut Toolkit needs to launch programs to start Blender, and that was denied. Use Edit in Blender again and allow it.');
     const blender = (_a = blenderPath(fs)) !== null && _a !== void 0 ? _a : await chooseBlender();
     if (!blender)
         return;
@@ -9511,6 +9514,16 @@ function selected() {
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------------------------------------------------------------------------
+async function installAddon() {
+    var _a;
+    const fs = nativeFs();
+    const child = fs && nativeChild();
+    if (!fs || !child)
+        return failed('Installing the add-on needs access to files and to launch Blender, and that was denied.');
+    const blender = (_a = blenderPath(fs)) !== null && _a !== void 0 ? _a : await chooseBlender();
+    if (blender && await ensureAddon(fs, child, blender, true))
+        Blockbench.showMessageBox({ title: 'Blender add-on', message: `The Strut Bridge add-on ${_addonZip__WEBPACK_IMPORTED_MODULE_1__.BLENDER_ADDON_VERSION} is installed in Blender. Its panel is in the 3D view's sidebar (N), under Strut.` });
+}
 function createBlenderMenuItems() {
     actions = [
         new Action('strut_edit_in_blender', {
@@ -9520,7 +9533,7 @@ function createBlenderMenuItems() {
             category: 'file',
             condition: () => isApp && !!Project,
             click: () => {
-                editInBlender();
+                editInBlender().catch(e => { var _a; return failed(`Something went wrong: ${(_a = e === null || e === void 0 ? void 0 : e.message) !== null && _a !== void 0 ? _a : e}`); });
             },
         }),
         new Action('strut_install_blender_addon', {
@@ -9529,15 +9542,8 @@ function createBlenderMenuItems() {
             description: `Install (or update) the Strut Bridge add-on ${_addonZip__WEBPACK_IMPORTED_MODULE_1__.BLENDER_ADDON_VERSION} into Blender. Edit in Blender does this by itself the first time.`,
             category: 'file',
             condition: () => isApp,
-            click: async () => {
-                var _a;
-                const fs = nativeFs();
-                const child = fs && nativeChild();
-                if (!fs || !child)
-                    return;
-                const blender = (_a = blenderPath(fs)) !== null && _a !== void 0 ? _a : await chooseBlender();
-                if (blender && await ensureAddon(fs, child, blender, true))
-                    Blockbench.showMessageBox({ title: 'Blender add-on', message: `The Strut Bridge add-on ${_addonZip__WEBPACK_IMPORTED_MODULE_1__.BLENDER_ADDON_VERSION} is installed in Blender. Its panel is in the 3D view's sidebar (N), under Strut.` });
+            click: () => {
+                installAddon().catch(e => { var _a; return failed(`Something went wrong: ${(_a = e === null || e === void 0 ? void 0 : e.message) !== null && _a !== void 0 ? _a : e}`); });
             },
         }),
     ];

@@ -36,30 +36,39 @@ let onSelectProject: ((...args: any[]) => void) | null = null;
 // Native access, asked for once, with the reason
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 
+/**
+ * Blockbench's gate to Node's modules. It is no global: Blockbench hands it to the plugin's code as a parameter (the code runs inside
+ * {@code new Function('requireNativeModule', 'require', code)}), so it is reached by its bare name; a test may put one on globalThis instead
+ */
+function native(name: string, options?: any): any {
+    const gate = typeof requireNativeModule === 'function' ? requireNativeModule : G.requireNativeModule;
+
+    if (typeof gate !== 'function')
+        throw new Error('Blockbench gives this plugin no access to native modules (requireNativeModule is missing)');
+
+    return (gate as any)(name, options);
+}
+
 function nativeFs(ask = true): any {
-    try {
-        return G.requireNativeModule?.('fs', {
-            message: 'To hand the model to Blender and see when Blender sends it back, Strut Toolkit reads and writes the model\'s file and small status files in your temp folder.',
-            optional: true,
-            show_permission_dialog: ask,
-        });
-    }
-    catch {
-        return undefined;
-    }
+    return native('fs', {
+        message: 'To hand the model to Blender and see when Blender sends it back, Strut Toolkit reads and writes the model file and small status files in your temp folder.',
+        optional: true,
+        show_permission_dialog: ask,
+    });
 }
 
 function nativeChild(): any {
-    try {
-        return G.requireNativeModule?.('child_process', {message: 'To start Blender with your model, and to install the Strut Bridge add-on into it.', optional: true});
-    }
-    catch {
-        return undefined;
-    }
+    return native('child_process', {message: 'To start Blender with your model, and to install the Strut Bridge add-on into it.', optional: true});
 }
 
-const pathModule = (): any => G.requireNativeModule?.('path');
-const cryptoModule = (): any => G.requireNativeModule?.('crypto');
+const pathModule = (): any => native('path');
+const cryptoModule = (): any => native('crypto');
+
+/** Says why Edit in Blender stopped, rather than doing nothing */
+function failed(why: string): void {
+    console.error('Strut Toolkit, Edit in Blender:', why);
+    Blockbench.showMessageBox({title: 'Edit in Blender', message: why} as any);
+}
 
 function platform(): string {
     return G.SystemInfo?.platform ?? G.process?.platform ?? 'win32';
@@ -252,7 +261,7 @@ export async function editInBlender(): Promise<void> {
     const fs = nativeFs();
 
     if (!fs)
-        return;
+        return failed('Strut Toolkit needs to access files to hand the model to Blender, and that was denied. Use Edit in Blender again and allow it.');
 
     const modelPath = Project!.save_path;
     watch(Project, modelPath, fs);
@@ -287,7 +296,7 @@ export async function editInBlender(): Promise<void> {
     const child = nativeChild();
 
     if (!child)
-        return;
+        return failed('Strut Toolkit needs to launch programs to start Blender, and that was denied. Use Edit in Blender again and allow it.');
 
     const blender = blenderPath(fs) ?? await chooseBlender();
 
@@ -477,6 +486,19 @@ function selected(): void {
 // Registration
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 
+async function installAddon(): Promise<void> {
+    const fs = nativeFs();
+    const child = fs && nativeChild();
+
+    if (!fs || !child)
+        return failed('Installing the add-on needs access to files and to launch Blender, and that was denied.');
+
+    const blender = blenderPath(fs) ?? await chooseBlender();
+
+    if (blender && await ensureAddon(fs, child, blender, true))
+        Blockbench.showMessageBox({title: 'Blender add-on', message: `The Strut Bridge add-on ${BLENDER_ADDON_VERSION} is installed in Blender. Its panel is in the 3D view's sidebar (N), under Strut.`} as any);
+}
+
 export function createBlenderMenuItems(): {action: any, menuCategory: string}[] {
     actions = [
         new Action('strut_edit_in_blender', {
@@ -486,7 +508,7 @@ export function createBlenderMenuItems(): {action: any, menuCategory: string}[] 
             category: 'file',
             condition: () => isApp && !!Project,
             click: () => {
-                editInBlender();
+                editInBlender().catch(e => failed(`Something went wrong: ${e?.message ?? e}`));
             },
         }),
         new Action('strut_install_blender_addon', {
@@ -495,17 +517,8 @@ export function createBlenderMenuItems(): {action: any, menuCategory: string}[] 
             description: `Install (or update) the Strut Bridge add-on ${BLENDER_ADDON_VERSION} into Blender. Edit in Blender does this by itself the first time.`,
             category: 'file',
             condition: () => isApp,
-            click: async () => {
-                const fs = nativeFs();
-                const child = fs && nativeChild();
-
-                if (!fs || !child)
-                    return;
-
-                const blender = blenderPath(fs) ?? await chooseBlender();
-
-                if (blender && await ensureAddon(fs, child, blender, true))
-                    Blockbench.showMessageBox({title: 'Blender add-on', message: `The Strut Bridge add-on ${BLENDER_ADDON_VERSION} is installed in Blender. Its panel is in the 3D view's sidebar (N), under Strut.`} as any);
+            click: () => {
+                installAddon().catch(e => failed(`Something went wrong: ${e?.message ?? e}`));
             },
         }),
     ];
