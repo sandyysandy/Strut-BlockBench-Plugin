@@ -316,7 +316,7 @@ def reload_model(context, root):
     hidden = {o.get(importer.UUID) for o in parts if o.hide_get() and o.get(importer.UUID)}
     hidden_cubes = {node_of(o) for o in parts if o.get(importer.KIND) == 'cubes' and o.hide_get()}
     rig = next((o for o in parts if o.get(importer.KIND) == 'rig'), None)
-    hidden_groups = {b.get(importer.UUID) for b in rig.data.bones if b.hide or rig.pose.bones[b.name].hide} if rig is not None else set()
+    hidden_groups = {b.get(importer.UUID) for b in rig.data.bones if b.get(importer.HIDDEN)} if rig is not None else set()
     modifiers = {}
 
     for o in parts:
@@ -374,7 +374,7 @@ def reload_model(context, root):
     for rig in by_uuid['__rigs__']:
         for bone in rig.data.bones:
             if bone.get(importer.UUID) in hidden_groups:
-                bone.hide = rig.pose.bones[bone.name].hide = True
+                bone[importer.HIDDEN] = True
 
     context.view_layer.update()
 

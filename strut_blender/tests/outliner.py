@@ -95,11 +95,15 @@ def main():
           and all(deep.label.lower() in r.label.lower() or r.kind == 'group' for r in found) and len(found) < n, len(found))
     bpy.context.scene.strut_filter = ''
 
-    # clicking a group selects what is in it
+    # clicking a group: its pivot, ready to move
     group = max((r for r in rows() if r.kind == 'group'), key=lambda r: len(link.group_contents(rig, [r.bone])[0]))
     bpy.ops.strut.outliner_click(index=index_of(group.key))
+    shown = [b.name for b in rig.pose.bones if not b.hide]
+    check('a group click: its pivot alone, in Pose Mode', bpy.context.mode == 'POSE' and shown == [group.bone]
+          and [b.name for b in rig.pose.bones if b.select] == [group.bone], shown[:4])
+    bpy.ops.strut.group_contents(bone=group.bone)
     contents = {o for o in link.group_contents(rig, [group.bone])[0] if o.visible_get()}
-    check('a group selects its contents', set(bpy.context.selected_objects) == contents and contents, len(contents))
+    check('Select Contents takes what is in it', set(bpy.context.selected_objects) == contents and contents, len(contents))
 
     # clicking a cube: Edit Mode, that cube alone
     cube = next(r for r in rows() if r.kind == 'cube')
@@ -167,6 +171,68 @@ def main():
     check('the cubes hide at once', not any(o.visible_get() for o in outliner.kind_objects(root, 'cubes')))
     bpy.ops.strut.show_kind(kind='cubes')
     check('and show again', all(o.visible_get() for o in outliner.kind_objects(root, 'cubes')))
+
+    # what is selected in the 3D view is shown in the outliner
+    bpy.ops.strut.outliner_fold_all(open=False)
+    def depth(key):
+        n = 0
+
+        while outliner.state['nodes'][key]['parent'] in outliner.state['nodes']:
+            key = outliner.state['nodes'][key]['parent']
+            n += 1
+
+        return n
+
+    deep = max(((k, n) for k, n in outliner.state['nodes'].items() if n['kind'] == 'cube'), key=lambda kn: depth(kn[0]))
+    key, node = deep
+    obj = bpy.data.objects[node['obj']]
+    outliner.edit_objects(bpy.context, [obj])
+    outliner.select_cube(obj, node['cube'], False)
+    outliner.sync(bpy.context)
+    r = rows()
+    check('a cube selected in the 3D view is unfolded to and made the active row', any(x.key == key for x in r)
+          and r[bpy.context.scene.strut_rows_index].key == key and key in outliner.picked)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    # the pivot moved, and nothing in it
+    outliner.refresh(bpy.context, force=True)
+    groups_with_cubes = [b.name for b in rig.data.bones if outliner.cubes_object_of(rig, root, b.name) is not None]
+    g, other = groups_with_cubes[0], groups_with_cubes[1]
+    before = sent(root)
+    bpy.context.scene.cursor.location = (rig.matrix_world @ rig.pose.bones[other].matrix).translation
+    bpy.ops.strut.group_pivot(bone=g, where='CURSOR')
+    after = sent(root)
+    gu, ou = rig.data.bones[g].get(importer.UUID), rig.data.bones[other].get(importer.UUID)
+    close = lambda a, b: all(abs(x - y) < 2e-3 for x, y in zip(a, b))
+    check('Pivot to 3D Cursor moves the pivot', close(after.data(gu)['origin'], after.data(ou)['origin']),
+          (after.data(gu)['origin'], after.data(ou)['origin']))
+    cubes_in = [u for u in before.nodes if before.kind(u) == 'cube' and before.parent(u) == gu]
+    check('and nothing in the group', all(close(after.data(u)['from'], before.data(u)['from']) and close(after.data(u)['to'], before.data(u)['to'])
+                                          for u in cubes_in) and cubes_in)
+
+    # a cube moved into another group stays where it is
+    outliner.refresh(bpy.context, force=True)
+    cube_key = cubes_in[0]
+    bpy.ops.strut.move_to_group(target=other, key=cube_key)
+    after2 = sent(root)
+    check('a cube moved to another group', after2.parent(cube_key) == ou and close(after2.data(cube_key)['from'], after.data(cube_key)['from']),
+          after2.parent(cube_key))
+
+    # a group deleted: what was in it stays, in the group around it
+    outliner.refresh(bpy.context, force=True)
+    victim = next(b for b in rig.data.bones if b.parent is not None and outliner.cubes_object_of(rig, root, b.name) is not None)
+    vu, pu = victim.get(importer.UUID), victim.parent.get(importer.UUID)
+    inside = [u for u in after2.nodes if after2.parent(u) == vu]
+    bpy.ops.strut.delete_group(bone=victim.name)
+    after3 = sent(root)
+    check('Delete Group, Keep Contents', vu not in after3.nodes and inside and all(after3.parent(u) == pu for u in inside)
+          and all(after3.data(u).get('from') == after2.data(u).get('from') for u in inside if after2.kind(u) == 'cube'), len(inside))
+
+    # a cube deleted
+    outliner.refresh(bpy.context, force=True)
+    gone = next(k for k, n in outliner.state['nodes'].items() if n['kind'] == 'cube')
+    bpy.ops.strut.delete_item(key=gone)
+    check('a cube deleted', gone not in sent(root).nodes)
 
     print('FAILURES', len(failures), flush=True)
     sys.exit(1 if failures else 0)

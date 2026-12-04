@@ -67,11 +67,12 @@ The **Strut** tab in the 3D view's sidebar (press N) shows the model and whether
 
 | In the outliner | What it does |
 | --- | --- |
-| click a group | Selects everything in it (in Edit Mode: edits all of its meshes and cubes). |
+| click a group | Selects its pivot, with the move gizmo: moving, turning or scaling it (or G, R, S) moves the group with everything in it, as in Blockbench. In Edit Mode it edits all of the group's meshes and cubes instead. |
 | click a cube | Edit Mode with just that cube selected: move, turn or scale it and it stays a cube. |
 | click a mesh | Selects it (in Edit Mode: edits it). |
 | click a bone | Selects it; in Weight Paint Mode, paints its weights. |
 | Shift+click | Adds to the selection. |
+| right-click | What can be done with it: rename, move the group, select or edit its contents, move its pivot (to the 3D cursor or the middle of its contents, leaving everything else where it is), add a group or mesh inside, move it to another group, fold, hide, delete (a group deleted keeps its contents, in the group around it). |
 | Ctrl+click | Renames it (cubes keep their Blockbench names). |
 | the triangle | Folds or unfolds it. Shift+click folds or unfolds everything in it. |
 | the eye | Hides or shows it with everything in it. This is for Blender only; the eye in Blockbench is left as it is. |
@@ -80,7 +81,9 @@ The **Strut** tab in the 3D view's sidebar (press N) shows the model and whether
 | **+ Group** | Adds a group inside the group picked, at its pivot. |
 | **+ Mesh** | Adds a box mesh in the group picked, at its pivot, ready to edit. |
 | **To Mesh** | Makes the cubes picked (in Edit Mode: the cubes your selection touches) into one mesh. Corners where they meet are joined, the faces where they touch are removed, and their UVs and textures come along. In Blockbench, the mesh takes the cubes' place. |
-| the arrow | Moves what is selected, and the groups picked, into another group. |
+| the arrow | Moves what is selected, and the groups and cubes picked, into another group, leaving them where they are. |
+
+What you select in the 3D view is shown in the outliner: its row is highlighted and scrolled to, and the groups it is in are unfolded.
 
 You can also open a model with File > Import > Blockbench Model (.bbmodel).
 

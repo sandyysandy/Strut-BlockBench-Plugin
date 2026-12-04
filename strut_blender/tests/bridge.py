@@ -97,13 +97,13 @@ def main():
     light.parent_type = 'BONE'
     light.parent_bone = bone_of(group['uuid']).name
     hidden_group = disk['groups'][-1]['uuid']
-    bone_of(hidden_group).hide = True
+    bone_of(hidden_group)[importer.HIDDEN] = True
     link.dirty.clear()
     root = link.reload_model(bpy.context, root)
     mesh = next(o for o in bpy.data.objects if o.get(importer.UUID) == mesh_uuid)
     active = next(o for o in bpy.data.objects if o.get(importer.UUID) == active_uuid)
     check('a reload keeps the modifiers added here', any(m.name == 'Smooth it' and m.levels == 2 for m in mesh.modifiers))
-    check('a reload keeps what was hidden, parts and groups', mesh.hide_get() and bone_of(hidden_group).hide)
+    check('a reload keeps what was hidden, parts and groups', mesh.hide_get() and bone_of(hidden_group).get(importer.HIDDEN))
     check('a reload keeps the selection and the active part', active.select_get() and bpy.context.view_layer.objects.active == active)
     lamp = bpy.data.objects.get('Key light')
     check('a reload keeps what the artist put on a group', lamp is not None and lamp.parent == rig() and lamp.parent_type == 'BONE'

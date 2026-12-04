@@ -10,7 +10,7 @@ a mesh is selected (or edited, in Edit Mode). The tools beside it add groups and
 import bmesh
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from . import bb, importer, link
 
@@ -21,7 +21,7 @@ ICONS = {'cube': 'MESH_CUBE', 'mesh': 'MESH_ICOSPHERE', 'armature': 'OUTLINER_OB
 
 opened = {}         # key -> whether it is unfolded (until then, as Blockbench had it)
 picked = set()      # the keys of the groups, cubes and bones picked in the outliner (objects are picked by being selected)
-state = {'nodes': {}, 'children': {}, 'rows': None, 'snapshot': (None, None), 'cubes': {}}
+state = {'nodes': {}, 'children': {}, 'rows': None, 'snapshot': (None, None), 'cubes': {}, 'selection': None}
 
 
 class StrutRow(bpy.types.PropertyGroup):
@@ -244,11 +244,123 @@ def refresh(context=None, force=False):
 def tick():
     try:
         if not bpy.app.background:
+            sync(bpy.context)
             refresh()
     except Exception as e:  # a timer that raises is removed: keep it running
         print('Strut outliner:', e)
 
     return 0.5
+
+
+def reveal_key(context, key):
+    """Unfolds what it is in and makes its row the active one"""
+    node = state['nodes'].get(key)
+
+    if node is None:
+        return
+
+    k = node['parent']
+
+    while k is not None and k in state['nodes']:
+        opened[k] = True
+        k = state['nodes'][k]['parent']
+
+    refresh(context, force=True)
+    rows = context.scene.strut_rows
+
+    for i, r in enumerate(rows):
+        if r.key == key:
+            if context.scene.strut_rows_index != i:
+                context.scene.strut_rows_index = i
+            break
+
+
+def selected_keys(context, root, rig):
+    """What is selected in the 3D view, as outliner keys: the active one last"""
+    nodes = state['nodes']
+    by_cube = {(n['obj'], n['cube']): k for k, n in nodes.items() if n['kind'] == 'cube'}
+    keys = []
+    active = None
+    mode = context.mode
+
+    if mode == 'EDIT_MESH':
+        for o in context.objects_in_mode:
+            if o.get(importer.KIND) == 'cubes':
+                bm = bmesh.from_edit_mesh(o.data)
+                layer = bm.verts.layers.int.get(importer.ATTR_CUBE)
+
+                if layer is None:
+                    continue
+
+                ids = sorted({v[layer] for v in bm.verts if v.select and v[layer] > 0})
+                keys += [by_cube[(o.name, c)] for c in ids if (o.name, c) in by_cube]
+                last = bm.select_history.active
+
+                if isinstance(last, bmesh.types.BMVert) and (o.name, last[layer]) in by_cube:
+                    active = by_cube[(o.name, last[layer])]
+                elif isinstance(last, (bmesh.types.BMEdge, bmesh.types.BMFace)) and (o.name, last.verts[0][layer]) in by_cube:
+                    active = by_cube[(o.name, last.verts[0][layer])]
+            elif object_key(o) in nodes:
+                keys.append(object_key(o))
+
+        if context.edit_object is not None and object_key(context.edit_object) in nodes:
+            active = active or object_key(context.edit_object)
+
+    elif mode == 'POSE' and rig is not None and context.active_object == rig:
+        keys = [bone_key(rig, rig.data.bones[b.name]) for b in rig.pose.bones if b.select and not b.hide]
+        active = bone_key(rig, rig.data.bones.active) if rig.data.bones.active is not None else None
+
+    else:
+        for o in context.selected_objects:
+            if o.get(importer.KIND) == 'cubes':
+                keys += [by_cube[(o.name, c)] for c in cube_ids(o) if (o.name, c) in by_cube]
+            elif object_key(o) in nodes:
+                keys.append(object_key(o))
+
+        a = context.view_layer.objects.active
+
+        if a is not None and a.select_get():
+            if object_key(a) in nodes:
+                active = object_key(a)
+            elif a.get(importer.KIND) == 'cubes':
+                active = next((k for k in keys if nodes[k]['obj'] == a.name), None)
+
+    if active is None and keys:
+        active = keys[-1]
+
+    return keys, active
+
+
+def sync(context):
+    """What is selected in the 3D view is shown in the outliner: its row highlighted, what it is in unfolded"""
+    root = link.active_root(context)
+
+    if root is None or context.scene is None or not hasattr(context.scene, 'strut_rows'):
+        return
+
+    rig = link.rig_of(root)
+
+    # the groups' bones are drawn only while a group is being moved
+    if rig is not None and not (context.mode == 'POSE' and context.active_object == rig) and rig.visible_get():
+        rig.hide_set(True)
+
+    if not state['nodes']:
+        refresh(context, force=True)
+
+    keys, active = selected_keys(context, root, rig)
+    signature = (context.mode, tuple(keys), active)
+
+    if signature == state.get('selection'):
+        return
+
+    state['selection'] = signature
+    picked.clear()
+    picked.update(k for k in keys if state['nodes'].get(k, {}).get('kind') in ('group', 'cube', 'bone'))
+
+    if active is not None:
+        reveal_key(context, active)
+    else:
+        link.tag_redraw()
 
 
 def descendants(key):
@@ -351,7 +463,7 @@ def row_hidden(context, row):
 
     if row.kind == 'group':
         bone = obj.data.bones.get(row.bone)
-        return bone is not None and (bone.hide or obj.pose.bones[bone.name].hide)
+        return bone is not None and bool(bone.get(importer.HIDDEN))
 
     if row.kind in ('mesh', 'armature', 'other'):
         try:
@@ -360,6 +472,28 @@ def row_hidden(context, row):
             return False
 
     return False
+
+
+def pose_groups(context, rig, names, extend=False):
+    """Pose Mode on the groups' rig with these groups' bones selected: only they are drawn, so moving them is moving the groups"""
+    if not (context.mode == 'POSE' and context.active_object == rig):
+        to_object_mode(context)
+        deselect_all(context)
+        rig.hide_set(False)
+        rig.select_set(True)
+        context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode='POSE')
+
+    keep = {b.name for b in rig.pose.bones if b.select} if extend else set()
+    chosen = keep | set(names)
+
+    for pb in rig.pose.bones:
+        on = pb.name in chosen
+        pb.hide = not on
+        pb.select = on
+
+    if names and names[-1] in rig.data.bones:
+        rig.data.bones.active = rig.data.bones[names[-1]]
 
 
 def model_root_rig(context):
@@ -421,7 +555,8 @@ class STRUT_OT_outliner_click(bpy.types.Operator):
                     if o in objects:
                         select_geometry(o, lambda v: True, True)
             else:
-                select_objects(context, objects, self.extend)
+                # its pivot, ready to move: moving it (G, R, S or the gizmo) carries everything in it, as in Blockbench
+                pose_groups(context, obj, [row.bone], self.extend)
 
         elif row.kind == 'cube':
             pick(row.key, self.extend)
@@ -574,7 +709,7 @@ class STRUT_OT_outliner_eye(bpy.types.Operator):
             objects, names = link.group_contents(obj, [row.bone])
 
             for name in names:
-                obj.data.bones[name].hide = obj.pose.bones[name].hide = hide
+                obj.data.bones[name][importer.HIDDEN] = hide
         else:
             objects = [obj] + list(obj.children_recursive)
 
@@ -655,6 +790,8 @@ class STRUT_OT_add_group(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     name: StringProperty(name='Name', default='group')
+    parent: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    in_parent: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -662,7 +799,7 @@ class STRUT_OT_add_group(bpy.types.Operator):
 
     def execute(self, context):
         root, rig = model_root_rig(context)
-        parent = picked_group(context)
+        parent = (self.parent or None) if self.in_parent else picked_group(context)
         active = context.view_layer.objects.active
         to_object_mode(context)
         hidden = rig.hide_get()
@@ -701,6 +838,8 @@ class STRUT_OT_add_mesh(bpy.types.Operator):
 
     size: IntProperty(name='Size (pixels)', default=8, min=1, max=256)
     name: StringProperty(name='Name', default='mesh')
+    parent: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    in_parent: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -708,7 +847,7 @@ class STRUT_OT_add_mesh(bpy.types.Operator):
 
     def execute(self, context):
         root, rig = model_root_rig(context)
-        group = picked_group(context)
+        group = (self.parent or None) if self.in_parent else picked_group(context)
         to_object_mode(context)
 
         mesh = bpy.data.meshes.new(self.name)
@@ -950,13 +1089,14 @@ def group_items(self, context):
 
 
 class STRUT_OT_move_to_group(bpy.types.Operator):
-    """Move what is selected (and the groups picked) into a group, where they are"""
+    """Move it (or what is selected and picked) into another group, keeping where it is"""
     bl_idname = 'strut.move_to_group'
     bl_label = 'Move to Group'
     bl_options = {'REGISTER', 'UNDO'}
     bl_property = 'target'
 
     target: EnumProperty(name='Group', items=group_items)
+    key: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -969,42 +1109,302 @@ class STRUT_OT_move_to_group(bpy.types.Operator):
     def execute(self, context):
         root, rig = model_root_rig(context)
         target = '' if self.target == '/' else self.target
+        was_edit = context.mode == 'EDIT_MESH'
+        chosen_cubes = {} if self.key else cubes_picked(context)
         to_object_mode(context)
-        moved = 0
+        keys = [self.key] if self.key else list(picked) + [object_key(o) for o in context.selected_objects]
+        nodes = state['nodes']
+        groups, objects = [], []
 
-        for obj in list(context.selected_objects):
-            if obj in (root, rig) or link.root_of(obj) != root:
+        for k in keys:
+            node = nodes.get(k)
+
+            if node is None:
                 continue
 
-            hang_on(obj, rig, target, root)
-            moved += 1
+            if node['kind'] == 'group':
+                groups.append(node['bone'])
+            elif node['kind'] == 'cube':
+                chosen_cubes.setdefault(node['obj'], set()).add(node['cube'])
+            elif node['kind'] in ('mesh', 'armature', 'other'):
+                objects.append(bpy.data.objects.get(node['obj']))
 
-        groups = [state['nodes'][k]['bone'] for k in picked if k in state['nodes'] and state['nodes'][k]['kind'] == 'group']
-        groups = [g for g in groups if g in rig.data.bones and g != target
+        moved = 0
+
+        for obj in objects:
+            if obj is not None and obj not in (root, rig):
+                hang_on(obj, rig, target, root)
+                moved += 1
+
+        if chosen_cubes:
+            moved += move_cubes(context, chosen_cubes, rig, target, root)
+
+        groups = [g for g in dict.fromkeys(groups) if g in rig.data.bones and g != target
                   and not (target and rig.data.bones[target] in [rig.data.bones[g]] + list(rig.data.bones[g].children_recursive))]
 
         if groups:
-            active = context.view_layer.objects.active
-            hidden = rig.hide_get()
-            rig.hide_set(False)
-            context.view_layer.objects.active = rig
-            bpy.ops.object.mode_set(mode='EDIT')
+            with rig_edit(context, rig):
+                for g in groups:
+                    rig.data.edit_bones[g].parent = rig.data.edit_bones[target] if target else None
 
-            for g in groups:
-                rig.data.edit_bones[g].parent = rig.data.edit_bones[target] if target else None
-
-            bpy.ops.object.mode_set(mode='OBJECT')
-            rig.hide_set(hidden)
-            context.view_layer.objects.active = active
             moved += len(groups)
 
         if target:
-            opened[bone_key(rig, rig.data.bones[target])] = True
+            reveal_key(context, bone_key(rig, rig.data.bones[target]))
+
+        if was_edit:
+            context.view_layer.update()
 
         refresh(context, force=True)
         self.report({'INFO'}, f"{moved} moved into {target or 'the model'}")
 
         return {'FINISHED'} if moved else {'CANCELLED'}
+
+
+class rig_edit:
+    """Edit Mode on the groups' rig, everything bone-parented kept where it is in the world"""
+
+    def __init__(self, context, rig, apply_pose=False):
+        self.context, self.rig, self.apply_pose = context, rig, apply_pose
+
+    def __enter__(self):
+        context, rig = self.context, self.rig
+        to_object_mode(context)
+        self.active = context.view_layer.objects.active
+        self.hidden = rig.hide_get()
+        context.view_layer.update()
+        self.places = {o: o.matrix_world.copy() for o in rig.children_recursive}
+        rig.hide_set(False)
+        context.view_layer.objects.active = rig
+
+        if self.apply_pose:
+            # what the groups are posed to becomes where they are, so their bones can be moved where they are seen
+            bpy.ops.object.mode_set(mode='POSE')
+            hidden = {b.name for b in rig.pose.bones if b.hide}
+
+            for b in rig.pose.bones:
+                b.hide = False
+
+            bpy.ops.pose.armature_apply(selected=False)
+
+            for b in rig.pose.bones:
+                b.hide = b.name in hidden
+
+        bpy.ops.object.mode_set(mode='EDIT')
+
+        return self
+
+    def __exit__(self, *exc):
+        context, rig = self.context, self.rig
+        bpy.ops.object.mode_set(mode='OBJECT')
+        context.view_layer.update()
+
+        for o, m in self.places.items():
+            if o.name in bpy.data.objects:
+                o.matrix_world = m
+
+        context.view_layer.update()
+        rig.hide_set(self.hidden)
+        context.view_layer.objects.active = self.active if self.active is not None and self.active.name in bpy.data.objects else None
+
+        return False
+
+
+def cubes_object_of(rig, root, bone_name):
+    """The object holding a group's cubes (or the model's own cubes, outside any group), if it has one"""
+    for o in (rig.children if bone_name else root.children):
+        if o.get(importer.KIND) == 'cubes' and o.type == 'MESH' and (not bone_name or (o.parent_type == 'BONE' and o.parent_bone == bone_name)):
+            return o
+
+    return None
+
+
+def move_cubes(context, chosen, rig, target, root):
+    """Moves cubes ({cubes object: cube numbers}) into another group's cubes object, where they are in the world"""
+    moved = 0
+    dest = cubes_object_of(rig, root, target)
+
+    for name, ids in chosen.items():
+        src = bpy.data.objects.get(name)
+
+        if src is None or src == dest:
+            continue
+
+        piece = src.copy()
+        piece.data = src.data.copy()
+
+        for coll in src.users_collection:
+            coll.objects.link(piece)
+
+        keep_cubes(piece.data, ids, keep=True)
+        keep_cubes(src.data, ids, keep=False)
+        hang_on(piece, rig, target, root)
+        moved += len(ids)
+
+        if dest is None:
+            piece.name = piece.data.name = f"{target or root.name} cubes"
+            dest = piece
+        else:
+            context.view_layer.update()
+
+            with context.temp_override(active_object=dest, selected_editable_objects=[dest, piece], selected_objects=[dest, piece]):
+                bpy.ops.object.join()
+
+        if not src.data.vertices:
+            data = src.data
+            bpy.data.objects.remove(src)
+
+            if data.users == 0:
+                bpy.data.meshes.remove(data)
+
+    return moved
+
+
+class STRUT_OT_group_pivot(bpy.types.Operator):
+    """Move the group's pivot, and nothing in it (as Blockbench's Pivot Tool does): to the 3D cursor, or to the middle of what is in it"""
+    bl_idname = 'strut.group_pivot'
+    bl_label = 'Set Pivot'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    bone: StringProperty()
+    where: EnumProperty(items=[('CURSOR', '3D Cursor', ''), ('CONTENTS', 'Middle of Contents', '')])
+
+    def execute(self, context):
+        root, rig = model_root_rig(context)
+
+        if rig is None or self.bone not in rig.data.bones:
+            return {'CANCELLED'}
+
+        posing = context.mode == 'POSE' and context.active_object == rig
+
+        if self.where == 'CURSOR':
+            point = context.scene.cursor.location.copy()
+        else:
+            objects, _ = link.group_contents(rig, [self.bone])
+            corners = [o.matrix_world @ Vector(c) for o in objects if o.type == 'MESH' for c in o.bound_box]
+
+            if not corners:
+                return {'CANCELLED'}
+
+            point = sum(((min(c[i] for c in corners) + max(c[i] for c in corners)) / 2 * Vector([i == 0, i == 1, i == 2])
+                         for i in range(3)), Vector())
+
+        with rig_edit(context, rig, apply_pose=True):
+            eb = rig.data.edit_bones[self.bone]
+            delta = rig.matrix_world.inverted() @ point - eb.head
+            eb.head += delta
+            eb.tail += delta
+
+        if posing:
+            pose_groups(context, rig, [self.bone])
+
+        return {'FINISHED'}
+
+
+class STRUT_OT_delete_group(bpy.types.Operator):
+    """Delete the group; what is in it stays where it is, in the group around it (as Blockbench's Resolve Group does)"""
+    bl_idname = 'strut.delete_group'
+    bl_label = 'Delete Group, Keep Contents'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    bone: StringProperty()
+
+    def execute(self, context):
+        root, rig = model_root_rig(context)
+
+        if rig is None or self.bone not in rig.data.bones:
+            return {'CANCELLED'}
+
+        to_object_mode(context)
+        bone = rig.data.bones[self.bone]
+        parent = bone.parent.name if bone.parent else ''
+
+        for o in list(rig.children):
+            if o.parent_type == 'BONE' and o.parent_bone == self.bone:
+                if o.get(importer.KIND) == 'cubes' and cubes_object_of(rig, root, parent) is not None:
+                    move_cubes(context, {o.name: set(cube_ids_now(o))}, rig, parent, root)
+                else:
+                    hang_on(o, rig, parent, root)
+
+        with rig_edit(context, rig):
+            eb = rig.data.edit_bones[self.bone]
+
+            for child in list(eb.children):
+                child.parent = eb.parent
+
+            rig.data.edit_bones.remove(eb)
+
+        picked.clear()
+        refresh(context, force=True)
+
+        return {'FINISHED'}
+
+
+def cube_ids_now(obj):
+    state['cubes'].pop(obj.name, None)
+    return cube_ids(obj)
+
+
+class STRUT_OT_delete_item(bpy.types.Operator):
+    """Delete it"""
+    bl_idname = 'strut.delete_item'
+    bl_label = 'Delete'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    key: StringProperty()
+
+    def execute(self, context):
+        node = state['nodes'].get(self.key)
+
+        if node is None:
+            return {'CANCELLED'}
+
+        to_object_mode(context)
+        obj = bpy.data.objects.get(node['obj'])
+
+        if obj is None:
+            return {'CANCELLED'}
+
+        if node['kind'] == 'cube':
+            keep_cubes(obj.data, {node['cube']}, keep=False)
+
+            if not obj.data.vertices:
+                bpy.data.objects.remove(obj)
+        elif node['kind'] in ('mesh', 'armature', 'other'):
+            bpy.data.objects.remove(obj)
+        else:
+            return {'CANCELLED'}
+
+        picked.discard(self.key)
+        refresh(context, force=True)
+
+        return {'FINISHED'}
+
+
+class STRUT_OT_group_contents(bpy.types.Operator):
+    """Select everything in the group (to move its parts and not its pivot, or to edit them all)"""
+    bl_idname = 'strut.group_contents'
+    bl_label = 'Select Contents'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    bone: StringProperty()
+    edit: BoolProperty(default=False)
+
+    def execute(self, context):
+        root, rig = model_root_rig(context)
+
+        if rig is None or self.bone not in rig.data.bones:
+            return {'CANCELLED'}
+
+        objects, _ = link.group_contents(rig, [self.bone])
+
+        if self.edit:
+            for o in edit_objects(context, objects):
+                select_geometry(o, lambda v: True, True)
+        else:
+            select_objects(context, objects)
+
+        return {'FINISHED'}
 
 
 class STRUT_OT_show_kind(bpy.types.Operator):
@@ -1053,13 +1453,14 @@ def kind_objects(root, kind):
 
 class STRUT_UL_outliner(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
-        split = layout.split(factor=0.88, align=True)
+        layout.context_pointer_set('strut_row', item)
+        split = layout.split(factor=0.9, align=True)
         row = split.row(align=True)
         row.alignment = 'LEFT'
 
         if item.depth:
             pad = row.row()
-            pad.ui_units_x = item.depth * 0.7
+            pad.ui_units_x = item.depth * 0.45
             pad.label(text='')
 
         if item.has_children:
@@ -1116,7 +1517,88 @@ def draw_outliner(layout, context):
     row.operator('strut.move_to_group', text='', icon='FILE_PARENT')
 
     layout.template_list('STRUT_UL_outliner', '', scene, 'strut_rows', scene, 'strut_rows_index', rows=24)
-    layout.label(text='Click: select. Shift: add. Ctrl: rename.')
+    layout.label(text='Click: select. Shift: add. Right-click: more.')
+
+
+def row_menu(self, context):
+    """Right-click on a row of the outliner: what can be done with it"""
+    row = getattr(context, 'strut_row', None)
+
+    if row is None or not isinstance(row, StrutRow):
+        return
+
+    rows = context.scene.strut_rows
+    index = next((i for i, r in enumerate(rows) if r.key == row.key), -1)
+    layout = self.layout
+    layout.operator_context = 'INVOKE_DEFAULT'
+    icon = (GROUP_ICONS[row.color] if 0 <= row.color < len(GROUP_ICONS) else 'OUTLINER_COLLECTION') if row.kind == 'group' else ICONS.get(row.kind, 'DOT')
+    layout.label(text=row.label, icon=icon)
+
+    if row.kind != 'cube':
+        layout.operator('strut.outliner_rename', text='Rename…', icon='SORTALPHA').index = index
+
+    if row.kind == 'group':
+        layout.operator('strut.outliner_click', text='Move Group (G, R, S)', icon='OBJECT_ORIGIN').index = index
+        op = layout.operator('strut.group_contents', text='Select Contents', icon='RESTRICT_SELECT_OFF')
+        op.bone = row.bone
+        op = layout.operator('strut.group_contents', text='Edit Contents', icon='EDITMODE_HLT')
+        op.bone, op.edit = row.bone, True
+        layout.separator()
+        op = layout.operator('strut.group_pivot', text='Pivot to 3D Cursor', icon='PIVOT_CURSOR')
+        op.bone, op.where = row.bone, 'CURSOR'
+        op = layout.operator('strut.group_pivot', text='Pivot to Middle of Contents', icon='PIVOT_BOUNDBOX')
+        op.bone, op.where = row.bone, 'CONTENTS'
+        layout.separator()
+        op = layout.operator('strut.add_group', text='Add Group Inside', icon='COLLECTION_NEW')
+        op.parent, op.in_parent = row.bone, True
+        op = layout.operator('strut.add_mesh', text='Add Mesh Inside', icon='MESH_CUBE')
+        op.parent, op.in_parent = row.bone, True
+    elif row.kind == 'cube':
+        layout.operator('strut.outliner_click', text='Edit Cube', icon='EDITMODE_HLT').index = index
+        layout.operator('strut.to_mesh', text='To Mesh (with the cubes picked)', icon='MOD_REMESH')
+    elif row.kind == 'mesh':
+        op = layout.operator('strut.edit_item', text='Edit Mesh', icon='EDITMODE_HLT')
+        op.key = row.key
+
+    if row.kind != 'bone':
+        layout.separator()
+        layout.operator('strut.move_to_group', text='Move to Group…', icon='FILE_PARENT').key = row.key
+
+    if row.has_children:
+        op = layout.operator('strut.outliner_fold', text='Fold All Inside' if row.is_open else 'Unfold All Inside',
+                             icon='DISCLOSURE_TRI_RIGHT' if row.is_open else 'DISCLOSURE_TRI_DOWN')
+        op.key, op.every = row.key, True
+
+    if row.kind in ('group', 'mesh', 'armature', 'other'):
+        layout.operator('strut.outliner_eye', text='Show' if row_hidden(context, row) else 'Hide',
+                        icon='HIDE_OFF' if row_hidden(context, row) else 'HIDE_ON').index = index
+
+    if row.kind == 'group':
+        layout.operator('strut.delete_group', text='Delete Group, Keep Contents', icon='TRASH').bone = row.bone
+    elif row.kind in ('cube', 'mesh', 'armature', 'other'):
+        layout.operator('strut.delete_item', text='Delete', icon='TRASH').key = row.key
+
+    layout.separator()
+
+
+class STRUT_OT_edit_item(bpy.types.Operator):
+    """Edit Mode on it"""
+    bl_idname = 'strut.edit_item'
+    bl_label = 'Edit'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    key: StringProperty()
+
+    def execute(self, context):
+        node = state['nodes'].get(self.key)
+        obj = bpy.data.objects.get(node['obj']) if node else None
+
+        if obj is None or obj.type != 'MESH':
+            return {'CANCELLED'}
+
+        edit_objects(context, [obj])
+
+        return {'FINISHED'}
 
 
 def on_filter(self, context):
@@ -1124,7 +1606,8 @@ def on_filter(self, context):
 
 
 CLASSES = (StrutRow, STRUT_OT_outliner_click, STRUT_OT_outliner_rename, STRUT_OT_outliner_fold, STRUT_OT_outliner_fold_all, STRUT_OT_outliner_eye,
-           STRUT_OT_add_group, STRUT_OT_add_mesh, STRUT_OT_to_mesh, STRUT_OT_move_to_group, STRUT_OT_show_kind, STRUT_UL_outliner)
+           STRUT_OT_add_group, STRUT_OT_add_mesh, STRUT_OT_to_mesh, STRUT_OT_move_to_group, STRUT_OT_show_kind, STRUT_OT_group_pivot,
+           STRUT_OT_delete_group, STRUT_OT_delete_item, STRUT_OT_group_contents, STRUT_OT_edit_item, STRUT_UL_outliner)
 
 
 def register():
@@ -1136,6 +1619,8 @@ def register():
     bpy.types.Scene.strut_filter = StringProperty(name='Search', description='Show only the parts whose names have this in them',
                                                   update=on_filter, options={'TEXTEDIT_UPDATE'})
 
+    bpy.types.UI_MT_button_context_menu.prepend(row_menu)
+
     if not bpy.app.timers.is_registered(tick):
         bpy.app.timers.register(tick, first_interval=0.5, persistent=True)
 
@@ -1143,6 +1628,8 @@ def register():
 def unregister():
     if bpy.app.timers.is_registered(tick):
         bpy.app.timers.unregister(tick)
+
+    bpy.types.UI_MT_button_context_menu.remove(row_menu)
 
     del bpy.types.Scene.strut_filter
     del bpy.types.Scene.strut_rows_index

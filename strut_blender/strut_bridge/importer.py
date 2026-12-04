@@ -44,6 +44,7 @@ ATTR_FKEY = 'strut_fkey'
 ATTR_CUBE = 'strut_cube'      # 1 + the cube's index in the snapshot's cube list (0: geometry added in Blender)
 ATTR_CORNER = 'strut_corner'  # the corner of the cube: x + 2y + 4z, each 1 at the cube's "to" side
 
+HIDDEN = 'strut_hidden'      # on a group's bone: the group is hidden (its bone's own hide only says whether the bone is drawn)
 PART = 'strut_part'          # on a collection of the model's: what it holds ('cubes', 'meshes', 'rig')
 GROUP_BONE_LENGTH = 0.1      # how long a group's bone is drawn (Blender units); only how it looks
 
@@ -613,10 +614,7 @@ def build_rig(context, name, tree, frames, coll):
 
     for uuid, bone_name in names.items():
         if tree.data(uuid).get('visibility') is False:
-            data.bones[bone_name].hide = True
-
-            if bone_name in obj.pose.bones:
-                obj.pose.bones[bone_name].hide = True
+            data.bones[bone_name][HIDDEN] = True
 
     return obj, names
 

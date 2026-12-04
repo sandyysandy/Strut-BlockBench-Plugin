@@ -306,7 +306,7 @@ def to_pose_mode(context, rig):
 
 
 def group_hidden(rig, name):
-    return rig.pose.bones[name].hide or rig.data.bones[name].hide
+    return bool(rig.data.bones[name].get(importer.HIDDEN))
 
 
 def picked_groups(context, rig):
@@ -459,7 +459,7 @@ class STRUT_OT_show_group(bpy.types.Operator):
         objects, names = link.group_contents(rig, [self.bone])
 
         for name in names:
-            rig.pose.bones[name].hide = rig.data.bones[name].hide = hide
+            rig.data.bones[name][importer.HIDDEN] = hide
 
         for o in objects:
             if o.name in context.view_layer.objects:

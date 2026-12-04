@@ -125,6 +125,8 @@ def finish(window, root_name):
         space = area.spaces.active
         space.show_region_ui = True
         space.overlay.show_relationship_lines = False
+        # the move gizmo on what is selected, as in Blockbench (on a group, it moves the group)
+        space.show_gizmo_object_translate = True
 
     # the sidebar's tab can be chosen only once the sidebar has been drawn
     later(lambda: strut_tab(window, root_name), 0.2)
