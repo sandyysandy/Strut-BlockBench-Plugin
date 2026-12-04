@@ -102,6 +102,7 @@ Under **Automatically** in the panel:
 - Blockbench mesh faces have three or four corners. A larger face is split into triangles when sent.
 - Modifiers (other than the Armature) are applied in what is sent, and stay in Blender.
 - A painted texture is written into the model as a PNG when you send.
+- Reading the model again (Reload, or a Blockbench save) keeps the very images Blender had, so the UV editor goes on showing the texture the model uses. An image editor left on an old copy of a texture is put back on the model's own, and paint on the copy is carried over.
 - Weights go to the bone whose name matches the vertex group, on the armature the mesh's Armature modifier follows.
 
 ## How it works
@@ -135,6 +136,7 @@ blender --background --factory-startup --python tests/bridge.py
 blender --background --factory-startup --python tests/groups.py
 blender --background --factory-startup --python tests/tools.py
 blender --background --factory-startup --python tests/outliner.py
+blender --background --factory-startup --python tests/textures.py
 ```
 
 - `roundtrip.py`: every sample model, read and sent back untouched, must equal its file exactly.
@@ -142,6 +144,7 @@ blender --background --factory-startup --python tests/outliner.py
 - `groups.py`: a group moved in Pose Mode or in Edit Mode carries its cubes, meshes and subgroups, and nothing else moves.
 - `tools.py`: the group tools select, isolate and hide what they should, and change nothing that is sent.
 - `outliner.py`: the outliner lists the whole model in its order; search, folding and clicking work as in Blockbench; cubes made into one mesh, new groups and meshes, moves between groups and renames are sent as Blockbench would have them.
+- `textures.py`: a model read again keeps its images, with nothing taken for paint; paint on an old copy of a texture is carried over and sent.
 - `bridge.py`: the status files, reading Blockbench's saves, holding them while something is unsent, merging on send, a model handed over by Blockbench, and what a reload keeps.
 
 The sample models come from the folder in `STRUT_TEST_MODELS` (see `tests/harness.py`).

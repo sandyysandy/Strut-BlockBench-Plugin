@@ -15,7 +15,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
-from . import bb, exporter, importer, link
+from . import bb, exporter, importer, link, workspace
 
 # Blockbench's marker colours, as the nearest of Blender's coloured collection icons
 GROUP_ICONS = ['COLLECTION_COLOR_05', 'COLLECTION_COLOR_03', 'COLLECTION_COLOR_02', 'COLLECTION_COLOR_01', 'COLLECTION_COLOR_06',
@@ -263,6 +263,15 @@ def tick():
         if not bpy.app.background and not drag['active']:
             sync(bpy.context)
             refresh()
+            root = link.active_root(bpy.context)
+
+            if root is not None:
+                carried = workspace.follow_texture(bpy.context, root)
+
+                if carried is not None:
+                    link.dirty.add(root.name)
+                    root[link.STATUS] = f"Paint on an old copy of {carried.name} was carried over to the model's own"
+                    link.tag_redraw()
     except Exception as e:  # a timer that raises is removed: keep it running
         print('Strut outliner:', e)
 

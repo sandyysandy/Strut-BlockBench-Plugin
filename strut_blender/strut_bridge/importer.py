@@ -192,9 +192,32 @@ def cache_dir():
     return path
 
 
-def load_image(texture, model_dir):
+def load_image(texture, model_dir, reuse=None):
+    """The texture's image: a new one, or (reading the model again) the one Blender already had for it, its pixels made the file's, so the
+    UV editor and anything else showing it keep showing the texture the model uses"""
     data = texture_bytes(texture, model_dir)
     name = texture.get('name') or 'texture'
+
+    if reuse is not None and data is not None:
+        digest = hashlib.sha1(data).hexdigest()
+        file = os.path.join(cache_dir(), digest + '.png')
+
+        if not os.path.isfile(file):
+            with open(file, 'wb') as f:
+                f.write(data)
+
+        # the file's own bytes packed again (not the pixels re-encoded), so its hash says it is unpainted
+        if reuse.packed_file is not None:
+            reuse.unpack(method='REMOVE')
+
+        reuse.source = 'FILE'
+        reuse.filepath = file
+        reuse.reload()
+        reuse.pack()
+        reuse[TEXTURE] = texture.get('uuid', '')
+        reuse[HASH] = digest
+
+        return reuse
 
     if data is None:
         image = bpy.data.images.new(name, 16, 16, alpha=True)
@@ -264,12 +287,12 @@ def make_material(name, image=None, colour=(0.5, 0.5, 0.5, 1.0)):
     return mat
 
 
-def build_materials(doc, model_dir, name):
-    """A material per texture, in the model's order, and one last for faces with no texture"""
+def build_materials(doc, model_dir, name, images=None):
+    """A material per texture, in the model's order, and one last for faces with no texture (images: texture uuid -> an image to reuse)"""
     materials = []
 
     for i, texture in enumerate(doc.get('textures') or []):
-        image = load_image(texture, model_dir)
+        image = load_image(texture, model_dir, (images or {}).pop(texture.get('uuid'), None) if texture.get('uuid') else None)
         materials.append(make_material(f"{name}: {texture.get('name') or 'texture %d' % i}", image))
 
     none = make_material(f"{name}: {NO_TEXTURE}", None, (0.35, 0.35, 0.38, 1.0))
@@ -630,7 +653,7 @@ def on_group_bone(obj, rig, bone_name, basis):
     obj.matrix_basis = basis
 
 
-def import_model(context, path, name=None, collection=None):
+def import_model(context, path, name=None, collection=None, images=None):
     """
     Reads the .bbmodel at path into a new collection and returns its root object
 
@@ -665,7 +688,7 @@ def import_model(context, path, name=None, collection=None):
     rig.matrix_parent_inverse = Matrix.Identity(4)
     rig.matrix_basis = Matrix.Identity(4)
 
-    materials = build_materials(doc, model_dir, name)
+    materials = build_materials(doc, model_dir, name, images)
     objects = {}           # uuid -> Blender object
     armature_of = {}       # node uuid inside an armature -> the armature's uuid
     bone_frames = {}       # bone uuid -> its matrix in the armature's frame

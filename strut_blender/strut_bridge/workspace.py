@@ -5,7 +5,7 @@ Properties editor. It is made from Blender's Layout the first time a model is op
 
 import bpy
 
-from . import link
+from . import importer, link
 
 NAME = 'Strut'
 
@@ -181,6 +181,69 @@ def model_image(root):
                         return node.image
 
     return None
+
+
+def model_images(root):
+    out = []
+
+    for o in link.model_objects(root):
+        if o.type != 'MESH':
+            continue
+
+        for m in o.data.materials:
+            if m is not None and m.use_nodes and m.node_tree is not None:
+                for node in m.node_tree.nodes:
+                    if node.type == 'TEX_IMAGE' and node.image is not None and node.image not in out:
+                        out.append(node.image)
+
+    return out
+
+
+def carry_paint(image, target):
+    """Copies the paint on image (an old copy of target's texture) into target; False when there is none, or the sizes differ"""
+    if not image.is_dirty or tuple(image.size) != tuple(target.size) or not image.has_data:
+        return False
+
+    pixels = [0.0] * (image.size[0] * image.size[1] * image.channels)
+    image.pixels.foreach_get(pixels)
+    target.pixels.foreach_set(pixels)
+    target.update()
+
+    return True
+
+
+def follow_texture(context, root):
+    """An image editor showing an old copy of one of the model's textures (left from before the model was read again) shows the model's own
+    image instead, and paint put on the copy is carried over to it, so it shows on the model and is sent"""
+    wm = context.window_manager
+    live = model_images(root)
+
+    if wm is None or not live:
+        return None
+
+    by_texture = {i.get(importer.TEXTURE): i for i in live if i.get(importer.TEXTURE)}
+    carried = None
+
+    for window in wm.windows:
+        for area in window.screen.areas:
+            if area.type != 'IMAGE_EDITOR':
+                continue
+
+            space = area.spaces.active
+            image = space.image
+
+            if image is None or image in live or not image.get(importer.TEXTURE) or image[importer.TEXTURE] not in by_texture:
+                continue
+
+            target = by_texture[image[importer.TEXTURE]]
+
+            if carry_paint(image, target):
+                carried = target
+
+            space.image = target
+            area.tag_redraw()
+
+    return carried
 
 
 class STRUT_OT_workspace(bpy.types.Operator):

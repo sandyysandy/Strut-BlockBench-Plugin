@@ -239,7 +239,7 @@ def hang(obj, uuid, root, by_uuid):
     obj.matrix_world = matrix
 
 
-def remove_model(root):
+def remove_model(root, keep_images=None):
     """Removes a model's objects and what only they used, keeping anything else the artist put under them (lights, cameras, references)"""
     parts = model_objects(root)
     part_names = {o.name for o in parts} | {root.name}
@@ -279,8 +279,14 @@ def remove_model(root):
         if m.users == 0:
             bpy.data.materials.remove(m)
 
+    if keep_images is not None:
+        # read again: the same images take the file's pixels, so whatever shows them (the UV editor) shows the model's texture still
+        for image in images:
+            if image.get(importer.TEXTURE):
+                keep_images.setdefault(image[importer.TEXTURE], image)
+
     for image in images:
-        if image.users == 0:
+        if image.users == 0 and image not in (keep_images or {}).values():
             bpy.data.images.remove(image)
 
     if text is not None:
@@ -337,8 +343,15 @@ def reload_model(context, root):
             copy_modifier(m, holder.modifiers.new(name_, type_))
 
     quiet()
-    kept = remove_model(root)
-    root = importer.import_model(context, path, name=name, collection=collection)
+    images = {}
+    kept = remove_model(root, images)
+    root = importer.import_model(context, path, name=name, collection=collection, images=images)
+
+    # an image whose texture is gone from the model goes too
+    for image in images.values():
+        if image is not None and image.name in bpy.data.images and image.users == 0:
+            bpy.data.images.remove(image)
+
     root.name = name
     parts = model_objects(root)
     by_uuid = {o.get(importer.UUID): o for o in parts if o.get(importer.UUID)}
