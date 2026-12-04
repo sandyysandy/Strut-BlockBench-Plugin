@@ -26,7 +26,8 @@ import bpy
 from mathutils import Matrix, Vector
 
 from . import bb
-from .importer import (OUTLINER_ORDER, ATTR_CORNER, BLENDER_NAME, ATTR_CUBE, ATTR_FKEY, ATTR_VKEY, BONE, EXTRA, FKEYS, HASH, KIND, NO_TEXTURE, PATH, ROOT, SNAPSHOT, TEXTURE,
+from .importer import (OUTLINER_ORDER, ATTR_CORNER, BLENDER_NAME, ATTR_CUBE, ATTR_FKEY, ATTR_VKEY, BONE, EXTRA, FKEYS, HASH, KIND, MESH_ORDER, NO_TEXTURE, PATH,
+                       ROOT, SNAPSHOT, TEXTURE,
                        UUID, UV_LAYER, VKEYS, Tree, load_snapshot, read_document, snapshot_of, store_snapshot, texture_index, uv_size)
 
 # Within these a value read back is the one that was read in, and is written as it was (Blender keeps 32-bit floats)
@@ -106,14 +107,18 @@ def kept_vector(values, base, tolerance):
     return bb.tidy_list(values)
 
 
-def rotation_of(r3, base_rotation):
+def rotation_of(r3, base_rotation, kind=None):
     """The Blockbench rotation of a rotation matrix: the one read in when the turn is the same, else the euler closest to it"""
     base_rotation = list(base_rotation) if isinstance(base_rotation, (list, tuple)) and len(base_rotation) == 3 else [0, 0, 0]
 
-    if matrices_close(r3, bb.rotation_matrix(base_rotation)):
+    if matrices_close(r3, bb.rotation_matrix(base_rotation, kind)):
         return base_rotation
 
-    return bb.tidy_list(bb.euler_degrees(r3, base_rotation), 4)
+    return bb.tidy_list(bb.euler_degrees(r3, base_rotation, kind), 4)
+
+
+def one_axis(rotation):
+    return sum(1 for a in rotation if abs(float(a)) > 1e-4) <= 1
 
 
 def matrices_close(a, b, tolerance=ROTATION_TOLERANCE):
@@ -551,11 +556,25 @@ class Deriver:
     def _derive_mesh(self, obj, mesh, uuid, parent, base):
         world = self.scene.world(obj)
         frame = rigid(world)
-        self.frames[uuid] = frame
-        local = self.frame_of(parent).inverted() @ frame
+        parent_frame = self.frame_of(parent)
+        local = parent_frame.inverted() @ frame
         t, r, _ = bb.split_matrix(local)
         origin = kept_vector(self.absolute(parent, t), base.get('origin') if base else None, POSITION_TOLERANCE)
-        rotation = rotation_of(r, base.get('rotation') if base else None)
+        base_rotation = base.get('rotation') if base else None
+
+        if base is not None and not obj.get(MESH_ORDER) and matrices_close(r, bb.rotation_matrix(base_rotation or [0, 0, 0])):
+            # placed by an older add-on, which turned a mesh as a cube: still as it was read, so it is kept as it was
+            rotation = list(base_rotation or [0, 0, 0])
+        else:
+            rotation = rotation_of(r, base_rotation, 'mesh')
+
+            if rotation != base_rotation and not one_axis(rotation):
+                # a new turn about more than one axis is put into the vertices: Blockbench turns a mesh in an order of its own (see bb), and
+                # a mesh not turned at all is placed the same by everything that reads the model
+                rotation = [0, 0, 0]
+                frame = parent_frame @ Matrix.Translation(t)
+
+        self.frames[uuid] = frame
         # vertices in the mesh's own frame, whatever scale the object carries
         to_mesh = frame.inverted() @ world
 

@@ -46,6 +46,7 @@ ATTR_CORNER = 'strut_corner'  # the corner of the cube: x + 2y + 4z, each 1 at t
 
 OUTLINER_ORDER = 'strut_outliner_order'  # on the root: the order the artist put parts in, in Blender's outliner, as JSON (until sent)
 HIDDEN = 'strut_hidden'      # on a group's bone: the group is hidden (its bone's own hide only says whether the bone is drawn)
+MESH_ORDER = 'strut_mesh_order'  # on a mesh object: 1 when it was placed turning as Blockbench turns a mesh (an older add-on turned it as a cube)
 PART = 'strut_part'          # on a collection of the model's: what it holds ('cubes', 'meshes', 'rig')
 GROUP_BONE_LENGTH = 0.1      # how long a group's bone is drawn (Blender units); only how it looks
 
@@ -726,6 +727,9 @@ def import_model(context, path, name=None, collection=None, images=None):
 
         obj[UUID] = uuid
         obj[ORDER] = tree.nodes[uuid][3]
+
+        if kind == 'mesh':
+            obj[MESH_ORDER] = 1
 
     for uuid in tree.order:
         kind, data, parent, _ = tree.nodes[uuid]

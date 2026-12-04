@@ -102,6 +102,7 @@ Under **Automatically** in the panel:
 - Blockbench mesh faces have three or four corners. A larger face is split into triangles when sent.
 - Modifiers (other than the Armature) are applied in what is sent, and stay in Blender.
 - A painted texture is written into the model as a PNG when you send.
+- A mesh turned in Blender about more than one axis (mirrored, say) is sent with its turn put into its vertices and a rotation of 0, 0, 0: Blockbench turns meshes in an order of its own, and a mesh with no rotation is drawn the same everywhere. A mesh turned about one axis keeps its rotation.
 - Reading the model again (Reload, or a Blockbench save) keeps the very images Blender had, so the UV editor goes on showing the texture the model uses. An image editor left on an old copy of a texture is put back on the model's own, and paint on the copy is carried over.
 - Weights go to the bone whose name matches the vertex group, on the armature the mesh's Armature modifier follows.
 
@@ -137,6 +138,7 @@ blender --background --factory-startup --python tests/groups.py
 blender --background --factory-startup --python tests/tools.py
 blender --background --factory-startup --python tests/outliner.py
 blender --background --factory-startup --python tests/textures.py
+blender --background --factory-startup --python tests/meshes.py
 ```
 
 - `roundtrip.py`: every sample model, read and sent back untouched, must equal its file exactly.
@@ -145,6 +147,7 @@ blender --background --factory-startup --python tests/textures.py
 - `tools.py`: the group tools select, isolate and hide what they should, and change nothing that is sent.
 - `outliner.py`: the outliner lists the whole model in its order; search, folding and clicking work as in Blockbench; cubes made into one mesh, new groups and meshes, moves between groups and renames are sent as Blockbench would have them.
 - `textures.py`: a model read again keeps its images, with nothing taken for paint; paint on an old copy of a texture is carried over and sent.
+- `meshes.py`: a mesh is turned as Blockbench turns a mesh, read in where Blockbench draws it, and sent back so Blockbench draws it where Blender has it.
 - `bridge.py`: the status files, reading Blockbench's saves, holding them while something is unsent, merging on send, a model handed over by Blockbench, and what a reload keeps.
 
 The sample models come from the folder in `STRUT_TEST_MODELS` (see `tests/harness.py`).

@@ -28,20 +28,29 @@ EPSILON = 1e-4
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
-# Rotations: Blockbench turns with three.js Euler order "ZYX", which is R = Rz * Ry * Rx: Blender's Euler order "XYZ"
+# Rotations: Blockbench turns groups, cubes and bones with three.js Euler order "ZYX", which is R = Rz * Ry * Rx: Blender's Euler order "XYZ".
+# A mesh is the exception: Blockbench leaves its three.js object on the default order "XYZ", R = Rx * Ry * Rz, Blender's "ZYX" (turning a
+# cube into a mesh, Blockbench reorders the cube's rotation to it). The two agree on a turn about one axis, and differ on any other
 # ---------------------------------------------------------------------------------------------------------------------------------------------
 
-def rotation_matrix(degrees):
-    return Euler((math.radians(degrees[0]), math.radians(degrees[1]), math.radians(degrees[2])), 'XYZ').to_matrix()
+def euler_order(kind=None):
+    """The Blender Euler order of the way Blockbench turns a node of this kind"""
+    return 'ZYX' if kind == 'mesh' else 'XYZ'
 
 
-def euler_degrees(matrix3, near=None):
+def rotation_matrix(degrees, kind=None):
+    return Euler((math.radians(degrees[0]), math.radians(degrees[1]), math.radians(degrees[2])), euler_order(kind)).to_matrix()
+
+
+def euler_degrees(matrix3, near=None, kind=None):
     """The Blockbench rotation (degrees) of a rotation matrix, the one closest to {@code near} when given, so an unturned node keeps its numbers"""
+    order = euler_order(kind)
+
     if near is not None:
-        compat = Euler((math.radians(near[0]), math.radians(near[1]), math.radians(near[2])), 'XYZ')
-        e = matrix3.to_euler('XYZ', compat)
+        compat = Euler((math.radians(near[0]), math.radians(near[1]), math.radians(near[2])), order)
+        e = matrix3.to_euler(order, compat)
     else:
-        e = matrix3.to_euler('XYZ')
+        e = matrix3.to_euler(order)
 
     return [math.degrees(e.x), math.degrees(e.y), math.degrees(e.z)]
 
@@ -73,7 +82,7 @@ def local_matrix(node, kind, parent, parent_kind):
     if parent is not None and parent_kind in ABSOLUTE_PARENTS:
         position = position - Vector(parent.get('origin') or (0.0, 0.0, 0.0))
 
-    return Matrix.Translation(position * UNIT) @ rotation_matrix(node_rotation(node, kind)).to_4x4()
+    return Matrix.Translation(position * UNIT) @ rotation_matrix(node_rotation(node, kind), kind).to_4x4()
 
 
 def split_matrix(matrix):

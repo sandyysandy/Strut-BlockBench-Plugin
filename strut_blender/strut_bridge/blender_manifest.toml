@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "strut_bridge"
-version = "1.4.1"
+version = "1.4.2"
 name = "Strut Bridge"
 tagline = "Edit Strut and Blockbench models in Blender and send them back"
 maintainer = "sandyymandy"
