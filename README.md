@@ -9,6 +9,7 @@ Some of the code in this project was written with the help of AI tools. The desi
 * [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md): what the Toolkit is, a model from start to export, the skeleton ID, physics and armour. Start here.
 * [docs/STRUT_SCENES.md](docs/STRUT_SCENES.md): making a scene, step by step.
 * [docs/STRUT_SCENES_API.md](docs/STRUT_SCENES_API.md): for mod, tool and plugin authors: kinds of scene (templates), character presets and the `StrutScenes` API.
+* [strut_blender/README.md](strut_blender/README.md): the Strut Bridge add-on for Blender, which you use to edit meshes, cubes, the armature, weights, UVs and textures in Blender and send them back. Using it, how it works, and its tests. Strut Toolkit carries the add-on (`strut_toolkit/src/ts/blender/`) and installs it from File > Edit in Blender.
 * The in-app tours (Help, Strut Toolkit Tour and Strut Scenes Tour) teach the same, on the screen. They are in `strut_toolkit/src/ts/tour/`: `tourEngine.ts` (the runner, tested), `tourUi.ts` (the overlay), `tours.ts` (the steps), `tourManager.ts` (the Help entries and the one-time offer). A new tour is a new entry in `tours.ts`.
 
 # Environment setup

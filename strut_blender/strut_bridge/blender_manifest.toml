@@ -1,0 +1,20 @@
+schema_version = "1.0.0"
+
+id = "strut_bridge"
+version = "1.0.0"
+name = "Strut Bridge"
+tagline = "Edit Strut and Blockbench models in Blender and send them back"
+maintainer = "sandyymandy"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+tags = ["Import-Export", "Mesh", "Rigging"]
+
+[permissions]
+files = "Read and write linked .bbmodel files and bridge status files"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "/.git/", "*.zip"]

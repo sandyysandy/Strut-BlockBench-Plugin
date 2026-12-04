@@ -27,6 +27,7 @@ import {loadUvBoxSelectFix, unloadUvBoxSelectFix} from './uvBoxSelectFix';
 import {createArmourMenuItems, createArmourProperties} from './armourUi';
 import {createStageMenuItems, loadStageUi, startPracticeScene, unloadStageUi} from './stage/stageUi';
 import {createTourMenuItems, loadTours, unloadTours} from './tour/tourManager';
+import {createBlenderMenuItems, loadBlenderUi, unloadBlenderUi} from './blender/blenderUi';
 
 const { version, blockbenchConfig } = packageJson;
 
@@ -63,6 +64,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
           loadUvBoxSelectFix();
           loadStageUi();
           loadTours({startPracticeScene});
+          loadBlenderUi();
 
           // Fixes GeckoLib .animation.json import - live-verified that Blockbench's own "Import
           // Animations" panel button dispatches through AnimationCodec.getCodec(), which falls
@@ -73,7 +75,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
 
           pluginSettings = createPluginSettings();
           pluginProperties = [...createPluginProperties(), ...createArmourProperties()];
-          pluginMenuItems = [...createPluginMenuItems(), ...createArmourMenuItems(), ...createStageMenuItems(), ...createTourMenuItems()];
+          pluginMenuItems = [...createPluginMenuItems(), ...createArmourMenuItems(), ...createStageMenuItems(), ...createTourMenuItems(), ...createBlenderMenuItems()];
 
           for (const menuItem of pluginMenuItems as { action: Action, menuCategory: string }[]) {
             MenuBar.addAction(menuItem.action, menuItem.menuCategory);
@@ -94,6 +96,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
             menuItem.action.delete();
           }
 
+          unloadBlenderUi();
           unloadTours();
           unloadStageUi();
           unloadUvBoxSelectFix();

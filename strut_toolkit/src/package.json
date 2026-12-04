@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
     "tsc": "tsc --noEmit",
-    "pretest": "npm run lint && npm run tsc",
+    "pretest": "npm run embed_blender && npm run lint && npm run tsc",
+    "embed_blender": "node scripts/embedBlenderAddon.mjs",
     "test": "npm run test:only",
     "test:only": "jest"
   },
