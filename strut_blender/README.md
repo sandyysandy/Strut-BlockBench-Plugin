@@ -45,7 +45,8 @@ You need Blender 4.2 or newer; it is tested on 5.2.
 
 1. Choose **File > Edit in Blender**. Blockbench saves the model, then:
    - if a Blender has the model open, that Blender picks up the save on its own;
-   - if a Blender with the add-on is running, that Blender opens the model;
+   - if a Blender with the add-on is running with no model open, that Blender opens the model;
+   - otherwise a new Blender is started, so each model has a Blender of its own (a Blender editing one model is never handed another);
    - otherwise a new Blender starts on it.
 2. When Blender sends, Blockbench reads the model again by itself, keeping the camera and the mode.
    - If the project has unsaved changes in Blockbench, it asks first.
@@ -112,7 +113,7 @@ The add-on writes small status files in the system temp folder, under `strut_bri
 
 - `sessions/`: one file per open model.
 - `instances/`: one file per running Blender with the add-on.
-- `requests/`: models Blockbench hands to a running Blender.
+- `requests/`: models Blockbench hands to a running Blender, each naming the Blender it is for.
 
 Each side watches the model file's time. Blender records the time of its own writes in the session file, which is how Blockbench tells Blender's saves from its own.
 
@@ -148,6 +149,6 @@ blender --background --factory-startup --python tests/meshes.py
 - `outliner.py`: the outliner lists the whole model in its order; search, folding and clicking work as in Blockbench; cubes made into one mesh, new groups and meshes, moves between groups and renames are sent as Blockbench would have them.
 - `textures.py`: a model read again keeps its images, with nothing taken for paint; paint on an old copy of a texture is carried over and sent.
 - `meshes.py`: a mesh is turned as Blockbench turns a mesh, read in where Blockbench draws it, and sent back so Blockbench draws it where Blender has it.
-- `bridge.py`: the status files, reading Blockbench's saves, holding them while something is unsent, merging on send, a model handed over by Blockbench, and what a reload keeps.
+- `bridge.py`: the status files, reading Blockbench's saves, holding them while something is unsent, merging on send, a model handed over by Blockbench (and one left alone while another model is open), and what a reload keeps.
 
 The sample models come from the folder in `STRUT_TEST_MODELS` (see `tests/harness.py`).

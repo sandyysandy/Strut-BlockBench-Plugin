@@ -139,13 +139,21 @@ def main():
     check("Send merges both: Blockbench's", s_out['name'] == second['name'], s_out['name'])
     check('after sending, nothing is unsent or held', not link.is_dirty(root) and root.name not in link.stale)
 
-    # Blockbench hands this Blender a model to open
+    # each model has a Blender of its own: with a model open, this Blender leaves a request for another Blender, or one naming no Blender
     os.makedirs(link.REQUESTS, exist_ok=True)
     request = os.path.join(link.REQUESTS, 'test-request.json')
+    opened = lambda: any(os.path.normcase(r.get(importer.PATH, '')) == os.path.normcase(other) for r in link.roots())
+    link.write_json(request, {'action': 'open', 'path': other, 'time': time.time(), 'pid': os.getpid() + 1})
+    link._tick()
+    check("a model handed to another Blender is left to it", not opened() and os.path.exists(request))
     link.write_json(request, {'action': 'open', 'path': other, 'time': time.time()})
     link._tick()
-    check('a model Blockbench hands over is opened', any(os.path.normcase(r.get(importer.PATH, '')) == os.path.normcase(other) for r in link.roots())
-          and not os.path.exists(request))
+    check('a model handed to no Blender in particular is left while one is open here', not opened() and os.path.exists(request))
+
+    # Blockbench hands this Blender a model to open
+    link.write_json(request, {'action': 'open', 'path': other, 'time': time.time(), 'pid': os.getpid()})
+    link._tick()
+    check('a model Blockbench hands this Blender is opened', opened() and not os.path.exists(request))
 
     strut_bridge.unregister()
     check('closing removes this Blender\'s status files', not os.path.isfile(session) and not os.path.isfile(os.path.join(link.INSTANCES, f"{os.getpid()}.json")))

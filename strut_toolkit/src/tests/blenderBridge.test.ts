@@ -1,6 +1,6 @@
 import {createHash} from 'crypto';
 import {
-    findBlender, installArguments, isFresh, newestFirst, openExpression, planEdit, sessionId, writtenByBlender,
+    findBlender, idleInstance, installArguments, isFresh, newestFirst, openExpression, planEdit, sessionId, writtenByBlender,
 } from '../ts/blender/bridgeLogic';
 
 const sha1 = (text: string) => createHash('sha1').update(text, 'utf8').digest('hex');
@@ -28,6 +28,18 @@ describe('the bridge to Blender', () => {
         expect(planEdit({...session, time: 50}, [{pid: 2, time: 100}], 101)).toBe('hand-over');
         expect(planEdit(null, [{pid: 2, time: 10}], 101)).toBe('launch');
         expect(planEdit(null, [], 101)).toBe('launch');
+    });
+
+    test('Edit in Blender on a second model starts a Blender of its own: a Blender with a model open is not handed another', () => {
+        const other = {path: 'a', pid: 2, time: 100};
+        const blenders = [{pid: 2, time: 100}, {pid: 3, time: 100}];
+
+        expect(planEdit(null, [{pid: 2, time: 100}], 101, [other])).toBe('launch');
+        expect(planEdit(null, blenders, 101, [other])).toBe('hand-over');
+        expect(idleInstance(blenders, [other], 101)?.pid).toBe(3);
+        // a model closed long ago (its session file stale) does not keep its Blender busy
+        expect(idleInstance(blenders, [{...other, time: 10}], 101)?.pid).toBe(2);
+        expect(idleInstance([{pid: 2, time: 100}], [other], 101)).toBeNull();
     });
 
     test("only Blender's own writes make Blockbench read the file again", () => {

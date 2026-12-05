@@ -5,7 +5,10 @@
  * The add-on (strut_blender/strut_bridge/link.py) writes, in the system temp folder:
  *   strut_bridge/sessions/<id>.json   for each model open in a Blender: {path, pid, time, unsent, sent_mtime}
  *   strut_bridge/instances/<pid>.json for each running Blender with the add-on: {pid, time}
- * and reads strut_bridge/requests/*.json: {action: 'open', path, time}, the first Blender to claim one opening the model
+ * and reads strut_bridge/requests/*.json: {action: 'open', path, time, pid}, the Blender with that pid opening the model (a request with no
+ * pid, from an older plugin, is taken by the first Blender with no model open)
+ *
+ * Each model gets a Blender of its own: a model is handed only to a Blender that has no model open, and otherwise a new Blender is started
  */
 
 /** How long a status file is believed after it was last written (Blender writes them every two seconds) */
@@ -45,16 +48,27 @@ export function isFresh(stamp: {time?: number} | null | undefined, nowSeconds: n
 export type EditPlan =
     /** Blender has the model open: saving is all it takes, Blender reads the save */
     | 'save'
-    /** A Blender with the add-on is running: it is handed the model to open */
+    /** A Blender with the add-on is running with no model open: it is handed the model to open */
     | 'hand-over'
-    /** No Blender with the add-on is running: one is started on the model */
+    /** Every Blender with the add-on running has a model open (or none is running): one is started on the model */
     | 'launch';
 
-export function planEdit(session: Session | null, instances: Instance[], nowSeconds: number): EditPlan {
+/**
+ * A running Blender with the add-on and no model open, to hand a model to: one with a model open keeps to that model
+ *
+ * @param sessions Every session file (the models open in Blenders)
+ */
+export function idleInstance(instances: Instance[], sessions: Session[], nowSeconds: number): Instance | null {
+    const busy = new Set(sessions.filter(s => isFresh(s, nowSeconds)).map(s => s.pid));
+
+    return instances.find(i => isFresh(i, nowSeconds) && !busy.has(i.pid)) ?? null;
+}
+
+export function planEdit(session: Session | null, instances: Instance[], nowSeconds: number, sessions: Session[] = []): EditPlan {
     if (isFresh(session, nowSeconds))
         return 'save';
 
-    if (instances.some(i => isFresh(i, nowSeconds)))
+    if (idleInstance(instances, sessions, nowSeconds))
         return 'hand-over';
 
     return 'launch';

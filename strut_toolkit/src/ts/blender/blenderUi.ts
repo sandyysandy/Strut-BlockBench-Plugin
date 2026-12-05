@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {BLENDER_ADDON_VERSION, BLENDER_ADDON_ZIP} from './addonZip';
 import {
-    findBlender, installArguments, Instance, isFresh, openExpression, planEdit, Session, sessionId, writtenByBlender,
+    findBlender, idleInstance, installArguments, Instance, isFresh, openExpression, planEdit, Session, sessionId, writtenByBlender,
 } from './bridgeLogic';
 
 /**
@@ -105,6 +105,18 @@ function readInstances(fs: any): Instance[] {
     try {
         return fs.existsSync(dir) ? fs.readdirSync(dir).filter((n: string) => n.endsWith('.json')).map((n: string) => readJson<Instance>(fs, pathModule().join(dir, n)))
             .filter(Boolean) as Instance[] : [];
+    }
+    catch {
+        return [];
+    }
+}
+
+function readSessions(fs: any): Session[] {
+    const dir = pathModule().join(bridgeDir(), 'sessions');
+
+    try {
+        return fs.existsSync(dir) ? fs.readdirSync(dir).filter((n: string) => n.endsWith('.json')).map((n: string) => readJson<Session>(fs, pathModule().join(dir, n)))
+            .filter(Boolean) as Session[] : [];
     }
     catch {
         return [];
@@ -265,7 +277,9 @@ export async function editInBlender(): Promise<void> {
 
     const modelPath = Project!.save_path;
     watch(Project, modelPath, fs);
-    const plan = planEdit(readSession(fs, modelPath), readInstances(fs), now());
+    const instances = readInstances(fs);
+    const sessions = readSessions(fs);
+    const plan = planEdit(readSession(fs, modelPath), instances, now(), sessions);
 
     if (plan === 'save') {
         Blockbench.showQuickMessage('Saved: Blender has it open and reads it now', 2500);
@@ -277,7 +291,8 @@ export async function editInBlender(): Promise<void> {
         const dir = path.join(bridgeDir(), 'requests');
         const file = path.join(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
         fs.mkdirSync(dir, {recursive: true});
-        fs.writeFileSync(file, JSON.stringify({action: 'open', path: modelPath, time: now()}));
+        // for that Blender only: one with another model open keeps to it
+        fs.writeFileSync(file, JSON.stringify({action: 'open', path: modelPath, time: now(), pid: idleInstance(instances, sessions, now())?.pid}));
         Blockbench.showQuickMessage('Opening in Blender…', 2000);
 
         if (await waitForSession(fs, modelPath, 6))

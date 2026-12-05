@@ -508,17 +508,29 @@ def clear_files():
 
 
 def take_requests():
-    """Models Blockbench asked a running Blender to open; the first Blender to claim one opens it"""
+    """Models Blockbench asked a running Blender to open: a request names the Blender it is for (one with no model open), and one that names
+    none (from an older plugin) is taken only by a Blender with no model open, so each model has a Blender of its own"""
     if not os.path.isdir(REQUESTS):
         return []
 
     out = []
+    idle = not roots()
 
     for name in os.listdir(REQUESTS):
         if not name.endswith('.json'):
             continue
 
         src = os.path.join(REQUESTS, name)
+
+        try:
+            with open(src, encoding='utf-8') as f:
+                pid = json.load(f).get('pid')
+        except (OSError, ValueError, AttributeError):
+            continue
+
+        if (pid is None and not idle) or (pid is not None and pid != os.getpid()):
+            continue
+
         mine = src + f".{os.getpid()}"
 
         try:
