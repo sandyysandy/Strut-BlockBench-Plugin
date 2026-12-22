@@ -906,6 +906,113 @@ function addCubeToProject(cube: RawCube, parent: any, textureFor: (index: number
  * gap in what this does import
  */
 export function importBinaryModel(): void {
+    importStrutModelFiles();
+}
+
+/** The id of the codec {@link loadOpenCodec} registers. */
+export const OPEN_CODEC_ID = 'strut_binary_model';
+
+/**
+ * Registers a codec for `.strutmodel`, so the file opens like any model: in File > Open Model (Ctrl+O), by dragging it onto Blockbench, from the recent list, and by
+ * "Open with" or a double click from the OS.
+ * <p>
+ * Blockbench lists a codec's {@code load_filter} extensions in its own open dialog and drop handler, and hands the file to the codec's {@code load} through
+ * {@code loadModelFile}. That path only reads files as text, which corrupts a binary file, so {@code load} ignores the text and reads the bytes again itself: from the
+ * file's path on the desktop app, or from the browser's own {@code File} on the web.
+ */
+export function loadOpenCodec(): void {
+    if ((Codecs as any)[OPEN_CODEC_ID])
+        return;
+
+    new (Codec as any)(OPEN_CODEC_ID, {
+        name: 'Strut Model',
+        extension: MODEL_EXTENSION,
+        remember: true,
+        load_filter: {
+            type: 'text',
+            extensions: [MODEL_EXTENSION],
+        },
+        load(_content: unknown, file: any) {
+            readStrutModelBytes(file, bytes => openStrutModel(bytes, file));
+        },
+    });
+}
+
+export function unloadOpenCodec(): void {
+    const codec = (Codecs as any)[OPEN_CODEC_ID];
+
+    if (codec)
+        codec.delete();
+}
+
+/** The bytes of a file Blockbench read as text: again from disk on the desktop app, or from the browser's {@code File}. */
+function readStrutModelBytes(file: any, then: (bytes: Uint8Array) => void): void {
+    const fail = (error?: unknown) => {
+        console.error('Strut Toolkit: could not read', file?.name ?? file?.path, error);
+        Blockbench.showMessageBox({
+            title: 'Could not open the Strut model',
+            message: `Strut Toolkit could not read ${file?.name ?? 'the file'} as binary. Use File > Import > Import Strut Model (Binary) instead.`,
+            icon: 'error',
+        });
+    };
+
+    if (file?.content instanceof ArrayBuffer) {
+        then(new Uint8Array(file.content));
+        return;
+    }
+
+    if (file?.browser_file && typeof file.browser_file.arrayBuffer === 'function') {
+        (file.browser_file as File).arrayBuffer().then(buffer => then(new Uint8Array(buffer)), fail);
+        return;
+    }
+
+    if (isApp && typeof file?.path === 'string' && file.path) {
+        (Blockbench as any).read([file.path], { readtype: 'binary', errorbox: true }, (files: any[]) => {
+            const read = files?.[0];
+
+            if (read?.content instanceof ArrayBuffer)
+                then(new Uint8Array(read.content));
+            else
+                fail();
+        });
+        return;
+    }
+
+    fail();
+}
+
+/** Opens one model's bytes as a new project, named after the file, and remembers it in the recent list on the desktop app. */
+function openStrutModel(bytes: Uint8Array, file: any): void {
+    let model: RawBinaryModel;
+
+    try {
+        model = decodeModel(bytes, file?.name || 'imported.strutmodel');
+    } catch (error) {
+        console.error(error);
+        Blockbench.showMessageBox({
+            title: 'Could not open the Strut model',
+            message: `${file?.name ?? 'The file'} is not a Strut model this version of Strut Toolkit can read: ${(error as Error)?.message ?? error}`,
+            icon: 'error',
+        });
+        return;
+    }
+
+    buildProjectFromModel(model);
+
+    const name = String(file?.name ?? '').replace(/\.strutmodel$/i, '');
+
+    if (Project && name)
+        (Project as any).name = name;
+
+    if (isApp && Project && typeof file?.path === 'string' && file.path) {
+        (Project as any).export_path = file.path;
+        (Project as any).export_codec = OPEN_CODEC_ID;
+        (globalThis as any).addRecentProject?.({ name: name || 'Strut model', path: file.path, icon: 'file_open' });
+    }
+}
+
+/** The menu's import: a native picker that reads the files as binary straight away. */
+function importStrutModelFiles(): void {
     (Blockbench as any).import({
         resource_id: 'strut_model',
         type: 'Strut Binary Model',
@@ -917,9 +1024,6 @@ export function importBinaryModel(): void {
         if (!file)
             return;
 
-        const bytes = new Uint8Array(file.content as ArrayBuffer);
-        const model = decodeModel(bytes, file.name || 'imported.strutmodel');
-
-        buildProjectFromModel(model);
+        openStrutModel(new Uint8Array(file.content as ArrayBuffer), file);
     });
 }

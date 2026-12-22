@@ -6,7 +6,7 @@ import {isValidSkeletonId} from './binary/skeletonId';
 import {hasModelDisplaySettings, isEmpty, isStrutModelProject, isValidNamespace, make} from './utils';
 import { loadKeyframeOverrides, unloadKeyframeOverrides } from './keyframe';
 import {buildDisplaySettingsJson, format} from './codec';
-import {exportBinaryModel, importBinaryModel} from './strutCodec';
+import {exportBinaryModel, importBinaryModel, loadOpenCodec, unloadOpenCodec} from './strutCodec';
 import {exportSelectedSlot} from './armourUi';
 import {exportBinaryAnimations, importBinaryAnimations} from './strutAnimationCodec';
 import {createStrutJsonAnimationCodec} from './strutJsonAnimationCodec';
@@ -65,6 +65,8 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
           loadStageUi();
           loadTours({startPracticeScene});
           loadBlenderUi();
+          // .strutmodel opens like any model: Ctrl+O, drag and drop, the recent list and the OS's "Open with"
+          loadOpenCodec();
 
           // Fixes GeckoLib .animation.json import - live-verified that Blockbench's own "Import
           // Animations" panel button dispatches through AnimationCodec.getCodec(), which falls
@@ -96,6 +98,7 @@ if (!semverSatisfies(semverCoerce(Blockbench.version), SUPPORTED_BB_VERSION_RANG
             menuItem.action.delete();
           }
 
+          unloadOpenCodec();
           unloadBlenderUi();
           unloadTours();
           unloadStageUi();

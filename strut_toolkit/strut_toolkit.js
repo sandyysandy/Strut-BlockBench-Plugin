@@ -6703,7 +6703,7 @@ createToken('GTE0PRE', '^\\s*>=\\s*0\.0\.0-0\\s*$')
 /***/ ((module) => {
 
 "use strict";
-module.exports = /*#__PURE__*/JSON.parse('{"name":"strut_toolkit","version":"1.3.0","private":true,"description":"Strut Toolkit","main":"index.js","scripts":{"prebuild":"npm run test","build":"npm run build:only","build:only":"webpack && npm run update_manifest","update_manifest":"node scripts/updateManifest.mjs","start":"webpack --watch --mode=development","lint":"eslint .","lint:fix":"eslint --fix .","tsc":"tsc --noEmit","pretest":"npm run embed_blender && npm run lint && npm run tsc","embed_blender":"node scripts/embedBlenderAddon.mjs","test":"npm run test:only","test:only":"jest"},"author":"Eliot Lash, Tslat, Gecko, McHorse","license":"MIT","blockbenchConfig":{"title":"Strut Toolkit","author":"sandyymandy; based on work by Eliot Lash, Tslat, Gecko, McHorse","icon":"icon.png","description":"Blockbench tools for Strut: export and import .strutmodel and .strutanim, meshes and armatures, controller-based animation with easings, Molang and event markers, and the Strut Physics tab.","has_changelog":true,"min_version":"5.1.0","variant":"both","website":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","repository":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","bug_tracker":"https://github.com/sandyymandy/Strut-BlockBench-Plugin/issues"},"sideEffects":["./index.js"],"devDependencies":{"@types/jest":"^29.5.4","@types/lodash":"^4.14.197","@typescript-eslint/eslint-plugin":"^6.5.0","@typescript-eslint/parser":"^6.5.0","blockbench-types":"^5.1.0","css-loader":"^6.7.1","eol":"0.9.1","eslint":"^7.7.0","indent-string":"^5.0.0","jest":"^29.6.4","to-string-loader":"^1.2.0","ts-jest":"^29.1.1","ts-loader":"^9.4.4","tsx":"^4.23.15","typescript":"^5.9.3","webpack":"^5.88.2","webpack-cli":"^5.1.4"},"dependencies":{"lodash":"^4.17.21","semver":"7.3.2"}}');
+module.exports = /*#__PURE__*/JSON.parse('{"name":"strut_toolkit","version":"1.3.1","private":true,"description":"Strut Toolkit","main":"index.js","scripts":{"prebuild":"npm run test","build":"npm run build:only","build:only":"webpack && npm run update_manifest","update_manifest":"node scripts/updateManifest.mjs","start":"webpack --watch --mode=development","lint":"eslint .","lint:fix":"eslint --fix .","tsc":"tsc --noEmit","pretest":"npm run embed_blender && npm run lint && npm run tsc","embed_blender":"node scripts/embedBlenderAddon.mjs","test":"npm run test:only","test:only":"jest"},"author":"Eliot Lash, Tslat, Gecko, McHorse","license":"MIT","blockbenchConfig":{"title":"Strut Toolkit","author":"sandyymandy; based on work by Eliot Lash, Tslat, Gecko, McHorse","icon":"icon.png","description":"Blockbench tools for Strut: export and import .strutmodel and .strutanim, meshes and armatures, controller-based animation with easings, Molang and event markers, and the Strut Physics tab.","has_changelog":true,"min_version":"5.1.0","variant":"both","website":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","repository":"https://github.com/sandyymandy/Strut-BlockBench-Plugin","bug_tracker":"https://github.com/sandyymandy/Strut-BlockBench-Plugin/issues"},"sideEffects":["./index.js"],"devDependencies":{"@types/jest":"^29.5.4","@types/lodash":"^4.14.197","@typescript-eslint/eslint-plugin":"^6.5.0","@typescript-eslint/parser":"^6.5.0","blockbench-types":"^5.1.0","css-loader":"^6.7.1","eol":"0.9.1","eslint":"^7.7.0","indent-string":"^5.0.0","jest":"^29.6.4","to-string-loader":"^1.2.0","ts-jest":"^29.1.1","ts-loader":"^9.4.4","tsx":"^4.23.15","typescript":"^5.9.3","webpack":"^5.88.2","webpack-cli":"^5.1.4"},"dependencies":{"lodash":"^4.17.21","semver":"7.3.2"}}');
 
 /***/ }),
 
@@ -25608,11 +25608,14 @@ function buildEffectsFromEvents(animation, events) {
 "use strict";
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   OPEN_CODEC_ID: () => (/* binding */ OPEN_CODEC_ID),
 /* harmony export */   buildModel: () => (/* binding */ buildModel),
 /* harmony export */   buildProjectFromModel: () => (/* binding */ buildProjectFromModel),
 /* harmony export */   exportBinaryModel: () => (/* binding */ exportBinaryModel),
 /* harmony export */   exportSlotGroups: () => (/* binding */ exportSlotGroups),
-/* harmony export */   importBinaryModel: () => (/* binding */ importBinaryModel)
+/* harmony export */   importBinaryModel: () => (/* binding */ importBinaryModel),
+/* harmony export */   loadOpenCodec: () => (/* binding */ loadOpenCodec),
+/* harmony export */   unloadOpenCodec: () => (/* binding */ unloadOpenCodec)
 /* harmony export */ });
 /* harmony import */ var _binary_model__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./binary/model */ "./ts/binary/model.ts");
 /* harmony import */ var _binary_writer__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./binary/writer */ "./ts/binary/writer.ts");
@@ -26338,6 +26341,98 @@ function addCubeToProject(cube, parent, textureFor) {
  * gap in what this does import
  */
 function importBinaryModel() {
+    importStrutModelFiles();
+}
+/** The id of the codec {@link loadOpenCodec} registers. */
+const OPEN_CODEC_ID = 'strut_binary_model';
+/**
+ * Registers a codec for `.strutmodel`, so the file opens like any model: in File > Open Model (Ctrl+O), by dragging it onto Blockbench, from the recent list, and by
+ * "Open with" or a double click from the OS.
+ * <p>
+ * Blockbench lists a codec's {@code load_filter} extensions in its own open dialog and drop handler, and hands the file to the codec's {@code load} through
+ * {@code loadModelFile}. That path only reads files as text, which corrupts a binary file, so {@code load} ignores the text and reads the bytes again itself: from the
+ * file's path on the desktop app, or from the browser's own {@code File} on the web.
+ */
+function loadOpenCodec() {
+    if (Codecs[OPEN_CODEC_ID])
+        return;
+    new Codec(OPEN_CODEC_ID, {
+        name: 'Strut Model',
+        extension: _binary_model__WEBPACK_IMPORTED_MODULE_0__.MODEL_EXTENSION,
+        remember: true,
+        load_filter: {
+            type: 'text',
+            extensions: [_binary_model__WEBPACK_IMPORTED_MODULE_0__.MODEL_EXTENSION],
+        },
+        load(_content, file) {
+            readStrutModelBytes(file, bytes => openStrutModel(bytes, file));
+        },
+    });
+}
+function unloadOpenCodec() {
+    const codec = Codecs[OPEN_CODEC_ID];
+    if (codec)
+        codec.delete();
+}
+/** The bytes of a file Blockbench read as text: again from disk on the desktop app, or from the browser's {@code File}. */
+function readStrutModelBytes(file, then) {
+    const fail = (error) => {
+        var _a, _b;
+        console.error('Strut Toolkit: could not read', (_a = file === null || file === void 0 ? void 0 : file.name) !== null && _a !== void 0 ? _a : file === null || file === void 0 ? void 0 : file.path, error);
+        Blockbench.showMessageBox({
+            title: 'Could not open the Strut model',
+            message: `Strut Toolkit could not read ${(_b = file === null || file === void 0 ? void 0 : file.name) !== null && _b !== void 0 ? _b : 'the file'} as binary. Use File > Import > Import Strut Model (Binary) instead.`,
+            icon: 'error',
+        });
+    };
+    if ((file === null || file === void 0 ? void 0 : file.content) instanceof ArrayBuffer) {
+        then(new Uint8Array(file.content));
+        return;
+    }
+    if ((file === null || file === void 0 ? void 0 : file.browser_file) && typeof file.browser_file.arrayBuffer === 'function') {
+        file.browser_file.arrayBuffer().then(buffer => then(new Uint8Array(buffer)), fail);
+        return;
+    }
+    if (isApp && typeof (file === null || file === void 0 ? void 0 : file.path) === 'string' && file.path) {
+        Blockbench.read([file.path], { readtype: 'binary', errorbox: true }, (files) => {
+            const read = files === null || files === void 0 ? void 0 : files[0];
+            if ((read === null || read === void 0 ? void 0 : read.content) instanceof ArrayBuffer)
+                then(new Uint8Array(read.content));
+            else
+                fail();
+        });
+        return;
+    }
+    fail();
+}
+/** Opens one model's bytes as a new project, named after the file, and remembers it in the recent list on the desktop app. */
+function openStrutModel(bytes, file) {
+    var _a, _b, _c, _d, _e;
+    let model;
+    try {
+        model = (0,_binary_model__WEBPACK_IMPORTED_MODULE_0__.decodeModel)(bytes, (file === null || file === void 0 ? void 0 : file.name) || 'imported.strutmodel');
+    }
+    catch (error) {
+        console.error(error);
+        Blockbench.showMessageBox({
+            title: 'Could not open the Strut model',
+            message: `${(_a = file === null || file === void 0 ? void 0 : file.name) !== null && _a !== void 0 ? _a : 'The file'} is not a Strut model this version of Strut Toolkit can read: ${(_b = error === null || error === void 0 ? void 0 : error.message) !== null && _b !== void 0 ? _b : error}`,
+            icon: 'error',
+        });
+        return;
+    }
+    buildProjectFromModel(model);
+    const name = String((_c = file === null || file === void 0 ? void 0 : file.name) !== null && _c !== void 0 ? _c : '').replace(/\.strutmodel$/i, '');
+    if (Project && name)
+        Project.name = name;
+    if (isApp && Project && typeof (file === null || file === void 0 ? void 0 : file.path) === 'string' && file.path) {
+        Project.export_path = file.path;
+        Project.export_codec = OPEN_CODEC_ID;
+        (_e = (_d = globalThis).addRecentProject) === null || _e === void 0 ? void 0 : _e.call(_d, { name: name || 'Strut model', path: file.path, icon: 'file_open' });
+    }
+}
+/** The menu's import: a native picker that reads the files as binary straight away. */
+function importStrutModelFiles() {
     Blockbench.import({
         resource_id: 'strut_model',
         type: 'Strut Binary Model',
@@ -26347,9 +26442,7 @@ function importBinaryModel() {
         const file = files[0];
         if (!file)
             return;
-        const bytes = new Uint8Array(file.content);
-        const model = (0,_binary_model__WEBPACK_IMPORTED_MODULE_0__.decodeModel)(bytes, file.name || 'imported.strutmodel');
-        buildProjectFromModel(model);
+        openStrutModel(new Uint8Array(file.content), file);
     });
 }
 
@@ -27576,15 +27669,15 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default = /*#__PURE__*/__webpack_require__.n(semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1__);
 /* harmony import */ var _package_json__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../package.json */ "./package.json");
 /* harmony import */ var _animationUi__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./animationUi */ "./ts/animationUi.ts");
-/* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
-/* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./utils */ "./ts/utils.ts");
+/* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
+/* harmony import */ var _utils__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./utils */ "./ts/utils.ts");
 /* harmony import */ var _keyframe__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./keyframe */ "./ts/keyframe.ts");
-/* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
-/* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./strutCodec */ "./ts/strutCodec.ts");
-/* harmony import */ var _armourUi__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./armourUi */ "./ts/armourUi.ts");
+/* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
+/* harmony import */ var _strutCodec__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./strutCodec */ "./ts/strutCodec.ts");
+/* harmony import */ var _armourUi__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./armourUi */ "./ts/armourUi.ts");
 /* harmony import */ var _strutAnimationCodec__WEBPACK_IMPORTED_MODULE_20__ = __webpack_require__(/*! ./strutAnimationCodec */ "./ts/strutAnimationCodec.ts");
-/* harmony import */ var _strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./strutJsonAnimationCodec */ "./ts/strutJsonAnimationCodec.ts");
-/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
+/* harmony import */ var _strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./strutJsonAnimationCodec */ "./ts/strutJsonAnimationCodec.ts");
+/* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
 /* harmony import */ var _events__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./events */ "./ts/events.ts");
 /* harmony import */ var _physicsUi__WEBPACK_IMPORTED_MODULE_21__ = __webpack_require__(/*! ./physicsUi */ "./ts/physicsUi.ts");
 /* harmony import */ var _icons__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./icons */ "./ts/icons.ts");
@@ -27644,15 +27737,17 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.loadStageUi)();
             (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.loadTours)({ startPracticeScene: _stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.startPracticeScene });
             (0,_blender_blenderUi__WEBPACK_IMPORTED_MODULE_12__.loadBlenderUi)();
+            // .strutmodel opens like any model: Ctrl+O, drag and drop, the recent list and the OS's "Open with"
+            (0,_strutCodec__WEBPACK_IMPORTED_MODULE_13__.loadOpenCodec)();
             // Fixes GeckoLib .animation.json import - live-verified that Blockbench's own "Import
             // Animations" panel button dispatches through AnimationCodec.getCodec(), which falls
             // back to Blockbench's generic, GeckoLib-unaware `bedrock` codec whenever a format (like
             // Strut, until now) has none of its own. See strutJsonAnimationCodec.ts's own top
             // comment for the full investigation
-            _codec__WEBPACK_IMPORTED_MODULE_13__.format.animation_codec = (0,_strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_14__.createStrutJsonAnimationCodec)();
+            _codec__WEBPACK_IMPORTED_MODULE_14__.format.animation_codec = (0,_strutJsonAnimationCodec__WEBPACK_IMPORTED_MODULE_15__.createStrutJsonAnimationCodec)();
             pluginSettings = createPluginSettings();
-            pluginProperties = [...createPluginProperties(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_15__.createArmourProperties)()];
-            pluginMenuItems = [...createPluginMenuItems(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_15__.createArmourMenuItems)(), ...(0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.createStageMenuItems)(), ...(0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.createTourMenuItems)(), ...(0,_blender_blenderUi__WEBPACK_IMPORTED_MODULE_12__.createBlenderMenuItems)()];
+            pluginProperties = [...createPluginProperties(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_16__.createArmourProperties)()];
+            pluginMenuItems = [...createPluginMenuItems(), ...(0,_armourUi__WEBPACK_IMPORTED_MODULE_16__.createArmourMenuItems)(), ...(0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.createStageMenuItems)(), ...(0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.createTourMenuItems)(), ...(0,_blender_blenderUi__WEBPACK_IMPORTED_MODULE_12__.createBlenderMenuItems)()];
             for (const menuItem of pluginMenuItems) {
                 MenuBar.addAction(menuItem.action, menuItem.menuCategory);
             }
@@ -27668,6 +27763,7 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             for (const menuItem of pluginMenuItems) {
                 menuItem.action.delete();
             }
+            (0,_strutCodec__WEBPACK_IMPORTED_MODULE_13__.unloadOpenCodec)();
             (0,_blender_blenderUi__WEBPACK_IMPORTED_MODULE_12__.unloadBlenderUi)();
             (0,_tour_tourManager__WEBPACK_IMPORTED_MODULE_11__.unloadTours)();
             (0,_stage_stageUi__WEBPACK_IMPORTED_MODULE_10__.unloadStageUi)();
@@ -27678,12 +27774,12 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
             (0,_animationUi__WEBPACK_IMPORTED_MODULE_5__.unloadAnimationUI)();
             (0,_events__WEBPACK_IMPORTED_MODULE_4__.removeEventListeners)();
             (0,_icons__WEBPACK_IMPORTED_MODULE_3__.unloadIcons)();
-            if (_codec__WEBPACK_IMPORTED_MODULE_13__.format.animation_codec) {
-                delete AnimationCodec.codecs[_codec__WEBPACK_IMPORTED_MODULE_13__.format.animation_codec.id];
-                _codec__WEBPACK_IMPORTED_MODULE_13__.format.animation_codec = undefined;
+            if (_codec__WEBPACK_IMPORTED_MODULE_14__.format.animation_codec) {
+                delete AnimationCodec.codecs[_codec__WEBPACK_IMPORTED_MODULE_14__.format.animation_codec.id];
+                _codec__WEBPACK_IMPORTED_MODULE_14__.format.animation_codec = undefined;
             }
-            _codec__WEBPACK_IMPORTED_MODULE_13__.format.delete();
-            delete Formats[_constants__WEBPACK_IMPORTED_MODULE_16__.LEGACY_MODEL_ID];
+            _codec__WEBPACK_IMPORTED_MODULE_14__.format.delete();
+            delete Formats[_constants__WEBPACK_IMPORTED_MODULE_17__.LEGACY_MODEL_ID];
             console.clear();
         },
     }));
@@ -27695,31 +27791,31 @@ if (!semver_functions_satisfies__WEBPACK_IMPORTED_MODULE_1___default()(semver_fu
  */
 function createPluginSettings() {
     return [
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_16__.SETTING_AUTO_PARTICLE_TEXTURE, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_17__.SETTING_AUTO_PARTICLE_TEXTURE, {
             value: true,
             category: "export",
             name: "Auto-compute block/item particle texture",
             description: "Attempt to auto-compute the particle texture for a Strut block/item model if one isn't already specified when exporting the display settings json"
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_16__.BAKE_IN_BEZIER_KEYFRAMES, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_17__.BAKE_IN_BEZIER_KEYFRAMES, {
             value: false,
             category: "export",
             name: "Bake in bezier keyframes",
             description: "When true Blockbench makes a ton of linear keyframes to form the illusion of a bezier easing, rather than properly setting the easing to bezier."
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_16__.SETTING_ALWAYS_SHOW_DISPLAY, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_17__.SETTING_ALWAYS_SHOW_DISPLAY, {
             value: false,
             category: "edit",
             name: "Always show display tab",
             description: "Force the Display tab to always show, even when not an Item type model"
         }),
-        new Setting(_constants__WEBPACK_IMPORTED_MODULE_16__.SETTING_REMEMBER_EXPORT_LOCATIONS, {
+        new Setting(_constants__WEBPACK_IMPORTED_MODULE_17__.SETTING_REMEMBER_EXPORT_LOCATIONS, {
             value: true,
             category: "export",
             name: "Remember file export locations",
             description: "Remember where you export model/display/animation files to for re-use. Stores the file paths in the bbmodel project file."
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Setting(_constants__WEBPACK_IMPORTED_MODULE_16__.SETTING_DEFAULT_MODID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Setting(_constants__WEBPACK_IMPORTED_MODULE_17__.SETTING_DEFAULT_MODID, {
             // The below is absolutely disgusting, but I have no choice because this is a bug in Blockbench's API
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
             // @ts-ignore
@@ -27745,66 +27841,66 @@ function createPluginSettings() {
  */
 function createPluginProperties() {
     return [
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_16__.PROPERTY_MODID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_17__.PROPERTY_MODID, {
             label: "Mod ID",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_16__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_17__.STRUT_MODEL_ID]
             },
             values: [],
-            merge_validation: _utils__WEBPACK_IMPORTED_MODULE_17__.isValidNamespace
+            merge_validation: _utils__WEBPACK_IMPORTED_MODULE_18__.isValidNamespace
         }), property => {
             property['placeholder'] = 'my_modid';
             property['description'] = 'The modid of the mod this model is for';
             property.getDefault = function () {
-                return String(settings[_constants__WEBPACK_IMPORTED_MODULE_16__.SETTING_DEFAULT_MODID].value);
+                return String(settings[_constants__WEBPACK_IMPORTED_MODULE_17__.SETTING_DEFAULT_MODID].value);
             };
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Property(ModelProject, "enum", _constants__WEBPACK_IMPORTED_MODULE_16__.PROPERTY_MODEL_TYPE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Property(ModelProject, "enum", _constants__WEBPACK_IMPORTED_MODULE_17__.PROPERTY_MODEL_TYPE, {
             label: "Model Type",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_16__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_17__.STRUT_MODEL_ID]
             },
             exposed: false,
-            options: _constants__WEBPACK_IMPORTED_MODULE_16__.GeckoModelType,
-            values: Object.values(_constants__WEBPACK_IMPORTED_MODULE_16__.GeckoModelType)
+            options: _constants__WEBPACK_IMPORTED_MODULE_17__.GeckoModelType,
+            values: Object.values(_constants__WEBPACK_IMPORTED_MODULE_17__.GeckoModelType)
         }), property => {
             property['description'] = 'The type of Strut object this model is for. Leave as the default value if unsure';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_16__.PROPERTY_SKELETON_ID, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_17__.PROPERTY_SKELETON_ID, {
             label: "Skeleton ID",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_16__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_17__.STRUT_MODEL_ID]
             },
             values: [],
-            merge_validation: (id) => id === '' || (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_18__.isValidSkeletonId)(id)
+            merge_validation: (id) => id === '' || (0,_binary_skeletonId__WEBPACK_IMPORTED_MODULE_19__.isValidSkeletonId)(id)
         }), property => {
             property['placeholder'] = 'my_modid:creature';
             property['description'] = 'The rig this model is built on. A scene only lets a model fill a role made for its skeleton ID, and animations exported from this project carry it. Leave empty if the model is not used in scenes';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_16__.PROPERTY_STAGE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_17__.PROPERTY_STAGE, {
             label: "Strut Workspace",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_16__.STRUT_WORKSPACE_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_17__.STRUT_WORKSPACE_ID]
             },
             exposed: false,
             values: []
         }), property => {
             property['description'] = 'The workspace data of the project as JSON (use the Workspace actions under Tools)';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_16__.PROPERTY_PHYSICS, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Property(ModelProject, "string", _constants__WEBPACK_IMPORTED_MODULE_17__.PROPERTY_PHYSICS, {
             label: "Strut Physics",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_16__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_17__.STRUT_MODEL_ID]
             },
             exposed: false,
             values: []
         }), property => {
             property['description'] = 'The physics of the model as JSON (edit it under Tools, Strut Physics)';
         }),
-        (0,_utils__WEBPACK_IMPORTED_MODULE_17__.make)(new Property(ModelProject, "instance", _constants__WEBPACK_IMPORTED_MODULE_16__.PROPERTY_FILEPATH_CACHE, {
+        (0,_utils__WEBPACK_IMPORTED_MODULE_18__.make)(new Property(ModelProject, "instance", _constants__WEBPACK_IMPORTED_MODULE_17__.PROPERTY_FILEPATH_CACHE, {
             label: "Strut Filepath Cache",
             condition: {
-                formats: [_constants__WEBPACK_IMPORTED_MODULE_16__.STRUT_MODEL_ID]
+                formats: [_constants__WEBPACK_IMPORTED_MODULE_17__.STRUT_MODEL_ID]
             },
             exposed: false,
             values: []
@@ -27829,9 +27925,9 @@ function createPluginMenuItems() {
                 icon: "save",
                 description: "Export your model geometry as a .strutmodel binary file for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_17__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_18__.isStrutModelProject)(),
                 click: function () {
-                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_19__.exportBinaryModel)();
+                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_13__.exportBinaryModel)();
                 },
             }),
             menuCategory: 'file.export'
@@ -27842,9 +27938,9 @@ function createPluginMenuItems() {
                 icon: "shield",
                 description: "Select the bones (groups) that hold an armour piece in the outliner first, then pick its slot: exports only their geometry, on top of the bones above them, so it is worn by bone name.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_17__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_18__.isStrutModelProject)(),
                 click: function () {
-                    (0,_armourUi__WEBPACK_IMPORTED_MODULE_15__.exportSelectedSlot)();
+                    (0,_armourUi__WEBPACK_IMPORTED_MODULE_16__.exportSelectedSlot)();
                 },
             }),
             menuCategory: 'file.export'
@@ -27858,7 +27954,7 @@ function createPluginMenuItems() {
                 description: "Open a .strutmodel binary file as a new Strut project.",
                 category: "file",
                 click: function () {
-                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_19__.importBinaryModel)();
+                    (0,_strutCodec__WEBPACK_IMPORTED_MODULE_13__.importBinaryModel)();
                 },
             }),
             menuCategory: 'file.import'
@@ -27869,8 +27965,8 @@ function createPluginMenuItems() {
                 icon: "icon-bb_interface",
                 description: "Export your item/block display settings for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_17__.isStrutModelProject)() && (0,_utils__WEBPACK_IMPORTED_MODULE_17__.hasModelDisplaySettings)(),
-                click: _codec__WEBPACK_IMPORTED_MODULE_13__.buildDisplaySettingsJson,
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_18__.isStrutModelProject)() && (0,_utils__WEBPACK_IMPORTED_MODULE_18__.hasModelDisplaySettings)(),
+                click: _codec__WEBPACK_IMPORTED_MODULE_14__.buildDisplaySettingsJson,
             }),
             menuCategory: 'file.export'
         },
@@ -27893,7 +27989,7 @@ function createPluginMenuItems() {
                 icon: "save",
                 description: "Export your model animations as a .strutanim binary file for Strut.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_17__.isStrutModelProject)() && !(0,_utils__WEBPACK_IMPORTED_MODULE_17__.isEmpty)(AnimationItem.all),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_18__.isStrutModelProject)() && !(0,_utils__WEBPACK_IMPORTED_MODULE_18__.isEmpty)(AnimationItem.all),
                 click: function () {
                     (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_20__.exportBinaryAnimations)();
                 },
@@ -27906,7 +28002,7 @@ function createPluginMenuItems() {
                 icon: _icons__WEBPACK_IMPORTED_MODULE_3__.PHYSICS_ICON,
                 description: "Edit the model's physics as JSON, check it and preview the response curves. The Physics tab is the visual way.",
                 category: "edit",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_17__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_18__.isStrutModelProject)(),
                 click: function () {
                     (0,_physicsUi__WEBPACK_IMPORTED_MODULE_21__.openPhysicsDialog)();
                 },
@@ -27921,7 +28017,7 @@ function createPluginMenuItems() {
                 icon: "movie",
                 description: "Import a .strutanim binary file's animations into the current project.",
                 category: "file",
-                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_17__.isStrutModelProject)(),
+                condition: () => (0,_utils__WEBPACK_IMPORTED_MODULE_18__.isStrutModelProject)(),
                 click: function () {
                     (0,_strutAnimationCodec__WEBPACK_IMPORTED_MODULE_20__.importBinaryAnimations)();
                 },
