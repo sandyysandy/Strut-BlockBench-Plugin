@@ -26,17 +26,17 @@ Must be paired with a Minecraft: Java mod that uses the Strut library.
 <div style="text-align:center;"><h2>Links:</h2></div>
 <div style="text-align:center; display:flex">
 <div style="flex:1">
-<a href="https://github.com/sandyymandy/Strut-BlockBench-Plugin">
+<a href="https://github.com/sandyysandy/Strut-BlockBench-Plugin">
 <p style="font-size:1.25em; color:#AAAAAA">Repository</p>
 </a>
 </div>
 <div style="flex:1">
-<a href="https://github.com/sandyymandy/Strut-BlockBench-Plugin/tree/master/docs">
+<a href="https://github.com/sandyysandy/Strut-BlockBench-Plugin/tree/main/docs">
 <p style="font-size:1.25em; color:#AAAAAA">Documentation</p>
 </a>
 </div>
 <div style="flex:1">
-<a href="https://github.com/sandyymandy/Strut-BlockBench-Plugin/issues">
+<a href="https://github.com/sandyysandy/Strut-BlockBench-Plugin/issues">
 <p style="font-size:1.25em; color:#AAAAAA">Issues</p>
 </a>
 </div>
