@@ -8,7 +8,8 @@
         "list": [
           "A .strutmodel now opens like any model: File > Open Model (Ctrl+O) lists it, dragging one onto Blockbench opens it, and on the desktop app it goes on the recent list and opens from the OS with \"Open with\" or a double click. The file is read as binary, so nothing is corrupted",
           "An opened .strutmodel's project is named after the file, and opening the same file again goes to its tab instead of a second copy",
-          "A file that is not a Strut model this version can read gives a message saying so, instead of failing silently"
+          "A file that is not a Strut model this version can read gives a message saying so, instead of failing silently",
+          "Opening or importing a .strutmodel asks for an image for each of its textures (the file has their names and UV sizes but no pixels) in one dialog; the images are set up with the model's UV sizes, and a texture skipped is drawn as the magenta and black placeholder, and only then"
         ]
       }
     ]

@@ -7,6 +7,7 @@ import { StringTable } from './binary/writer';
 import { cubeFaceUvRotationSteps, fileFaceUv, isCubeFaceExported } from './binary/cubeUv';
 import { normalizeInfluences } from './binary/skinWeights';
 import { format } from './codec';
+import { askForTextures, chosenImages, skippedNames } from './modelTextures';
 import { PROPERTY_PHYSICS, PROPERTY_SKELETON_ID } from './constants';
 import { decodeSkeletonId, encodeSkeletonId, SKELETON_SECTION } from './binary/skeletonId';
 import { decodePhysicsSection, encodePhysicsSection, PHYSICS_SECTION } from './physics/config';
@@ -997,18 +998,26 @@ function openStrutModel(bytes: Uint8Array, file: any): void {
         return;
     }
 
-    buildProjectFromModel(model);
-
     const name = String(file?.name ?? '').replace(/\.strutmodel$/i, '');
 
-    if (Project && name)
-        (Project as any).name = name;
+    // the file has each texture's name and size but not its pixels: every texture gets the chance to be given an image, and one skipped is the placeholder
+    void askForTextures(name || 'the model', model.textures).then(choices => {
+        buildProjectFromModel(model, undefined, chosenImages(choices));
 
-    if (isApp && Project && typeof file?.path === 'string' && file.path) {
-        (Project as any).export_path = file.path;
-        (Project as any).export_codec = OPEN_CODEC_ID;
-        (globalThis as any).addRecentProject?.({ name: name || 'Strut model', path: file.path, icon: 'file_open' });
-    }
+        if (Project && name)
+            (Project as any).name = name;
+
+        if (isApp && Project && typeof file?.path === 'string' && file.path) {
+            (Project as any).export_path = file.path;
+            (Project as any).export_codec = OPEN_CODEC_ID;
+            (globalThis as any).addRecentProject?.({ name: name || 'Strut model', path: file.path, icon: 'file_open' });
+        }
+
+        const skipped = skippedNames(choices);
+
+        if (skipped.length > 0)
+            Blockbench.showQuickMessage(`${skipped.length === 1 ? 'A texture is' : `${skipped.length} textures are`} drawn as the placeholder: ${skipped.join(', ')}`, 4000);
+    });
 }
 
 /** The menu's import: a native picker that reads the files as binary straight away. */

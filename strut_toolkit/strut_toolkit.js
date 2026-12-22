@@ -11433,6 +11433,115 @@ function migrateLegacyProjectFields(model) {
 
 /***/ }),
 
+/***/ "./ts/modelTextures.ts":
+/*!*****************************!*\
+  !*** ./ts/modelTextures.ts ***!
+  \*****************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   askForTextures: () => (/* binding */ askForTextures),
+/* harmony export */   chosenImages: () => (/* binding */ chosenImages),
+/* harmony export */   fieldKey: () => (/* binding */ fieldKey),
+/* harmony export */   fieldLabel: () => (/* binding */ fieldLabel),
+/* harmony export */   fileOf: () => (/* binding */ fileOf),
+/* harmony export */   skippedNames: () => (/* binding */ skippedNames)
+/* harmony export */ });
+/* harmony import */ var _stage_textureMatch__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./stage/textureMatch */ "./ts/stage/textureMatch.ts");
+
+/** The form's key for the texture at {@code index} (a name can hold anything, so the key is the position) */
+function fieldKey(index) {
+    return `texture_${index}`;
+}
+/** What one texture is called in the dialog: its name and the UV size the model gives it */
+function fieldLabel(texture) {
+    return `${texture.name} (UV ${texture.uvWidth} × ${texture.uvHeight})`;
+}
+/** A form value from a file field: a file, or nothing when none was chosen */
+function fileOf(value) {
+    var _a;
+    if (!value || typeof value !== 'object')
+        return null;
+    const file = value;
+    return typeof file.content === 'string' && file.content !== '' ? { name: String((_a = file.name) !== null && _a !== void 0 ? _a : ''), content: file.content } : null;
+}
+/** The images chosen, by the model texture's name: only the textures that got one */
+function chosenImages(choices) {
+    const images = new Map();
+    for (const choice of choices) {
+        if (choice.image)
+            images.set(choice.name, choice.image);
+    }
+    return images;
+}
+/** What was left without an image, for the note after the model opens */
+function skippedNames(choices) {
+    return choices.filter(choice => !choice.image).map(choice => choice.name);
+}
+/**
+ * Asks for an image for each of the model's textures, in one dialog (a field for each, and a Skip that gives none). Resolves with what was chosen: every texture, with its
+ * image or null. Closing the dialog is a skip, as the textures can be set later; the model still opens
+ */
+function askForTextures(modelName, textures) {
+    const none = () => textures.map(texture => ({ name: texture.name, image: null }));
+    if (textures.length === 0)
+        return Promise.resolve([]);
+    return new Promise(resolve => {
+        const form = {};
+        textures.forEach((texture, index) => {
+            form[fieldKey(index)] = {
+                label: fieldLabel(texture),
+                type: 'file',
+                return_as: 'file',
+                readtype: 'image',
+                extensions: ['png', 'jpg', 'jpeg', 'webp'],
+                resource_id: 'strut_texture',
+                filetype: 'Image',
+            };
+        });
+        let done = false;
+        const finish = (choose, result) => {
+            if (done)
+                return;
+            done = true;
+            if (!choose || !result) {
+                resolve(none());
+                return;
+            }
+            void Promise.all(textures.map(async (texture, index) => {
+                const file = fileOf(result[fieldKey(index)]);
+                return { name: texture.name, image: file ? await (0,_stage_textureMatch__WEBPACK_IMPORTED_MODULE_0__.imageDataUrl)(file.content) : null };
+            })).then(resolve);
+        };
+        const dialog = new Dialog({
+            id: 'strut_model_textures',
+            title: `Textures of ${modelName}`,
+            width: 560,
+            lines: [`<p>${textures.length === 1 ? 'This model uses one texture' : `This model uses ${textures.length} textures`}, and the model file has no pixels in it. Choose the image for each; one you skip is drawn as a magenta and black placeholder.</p>`],
+            form,
+            buttons: ['Open with these', 'Skip (placeholders)'],
+            confirmIndex: 0,
+            cancelIndex: 1,
+            onConfirm(result) {
+                finish(true, result);
+            },
+            onCancel() {
+                finish(false);
+            },
+            onButton(button) {
+                if (button === 1)
+                    finish(false);
+            },
+        });
+        dialog.show();
+    });
+}
+
+
+/***/ }),
+
 /***/ "./ts/physics/autoColliders.ts":
 /*!*************************************!*\
   !*** ./ts/physics/autoColliders.ts ***!
@@ -25622,10 +25731,12 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _binary_cubeUv__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./binary/cubeUv */ "./ts/binary/cubeUv.ts");
 /* harmony import */ var _binary_skinWeights__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./binary/skinWeights */ "./ts/binary/skinWeights.ts");
 /* harmony import */ var _codec__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./codec */ "./ts/codec.ts");
+/* harmony import */ var _modelTextures__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./modelTextures */ "./ts/modelTextures.ts");
 /* harmony import */ var _constants__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./constants */ "./ts/constants.ts");
 /* harmony import */ var _binary_skeletonId__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./binary/skeletonId */ "./ts/binary/skeletonId.ts");
 /* harmony import */ var _physics_config__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./physics/config */ "./ts/physics/config.ts");
 /* harmony import */ var _boneColours__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./boneColours */ "./ts/boneColours.ts");
+
 
 
 
@@ -26407,7 +26518,7 @@ function readStrutModelBytes(file, then) {
 }
 /** Opens one model's bytes as a new project, named after the file, and remembers it in the recent list on the desktop app. */
 function openStrutModel(bytes, file) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c;
     let model;
     try {
         model = (0,_binary_model__WEBPACK_IMPORTED_MODULE_0__.decodeModel)(bytes, (file === null || file === void 0 ? void 0 : file.name) || 'imported.strutmodel');
@@ -26421,15 +26532,22 @@ function openStrutModel(bytes, file) {
         });
         return;
     }
-    buildProjectFromModel(model);
     const name = String((_c = file === null || file === void 0 ? void 0 : file.name) !== null && _c !== void 0 ? _c : '').replace(/\.strutmodel$/i, '');
-    if (Project && name)
-        Project.name = name;
-    if (isApp && Project && typeof (file === null || file === void 0 ? void 0 : file.path) === 'string' && file.path) {
-        Project.export_path = file.path;
-        Project.export_codec = OPEN_CODEC_ID;
-        (_e = (_d = globalThis).addRecentProject) === null || _e === void 0 ? void 0 : _e.call(_d, { name: name || 'Strut model', path: file.path, icon: 'file_open' });
-    }
+    // the file has each texture's name and size but not its pixels: every texture gets the chance to be given an image, and one skipped is the placeholder
+    void (0,_modelTextures__WEBPACK_IMPORTED_MODULE_9__.askForTextures)(name || 'the model', model.textures).then(choices => {
+        var _a, _b;
+        buildProjectFromModel(model, undefined, (0,_modelTextures__WEBPACK_IMPORTED_MODULE_9__.chosenImages)(choices));
+        if (Project && name)
+            Project.name = name;
+        if (isApp && Project && typeof (file === null || file === void 0 ? void 0 : file.path) === 'string' && file.path) {
+            Project.export_path = file.path;
+            Project.export_codec = OPEN_CODEC_ID;
+            (_b = (_a = globalThis).addRecentProject) === null || _b === void 0 ? void 0 : _b.call(_a, { name: name || 'Strut model', path: file.path, icon: 'file_open' });
+        }
+        const skipped = (0,_modelTextures__WEBPACK_IMPORTED_MODULE_9__.skippedNames)(choices);
+        if (skipped.length > 0)
+            Blockbench.showQuickMessage(`${skipped.length === 1 ? 'A texture is' : `${skipped.length} textures are`} drawn as the placeholder: ${skipped.join(', ')}`, 4000);
+    });
 }
 /** The menu's import: a native picker that reads the files as binary straight away. */
 function importStrutModelFiles() {
