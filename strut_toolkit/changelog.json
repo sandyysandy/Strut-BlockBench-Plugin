@@ -1,4 +1,18 @@
 {
+  "1.3.2": {
+    "title": "1.3.2 (One Blender for each model)",
+    "author": "sandyymandy",
+    "categories": [
+      {
+        "title": "Blender",
+        "list": [
+          "Edit in Blender gives each model a Blender of its own: a model is handed to a running Blender only when that Blender has no model open, otherwise a new Blender opens for it, so editing a second model no longer adds it to the first one's scene",
+          "A Blender that is already editing a model only takes the requests addressed to it, so two models edited at once never receive each other's changes",
+          "The Strut Bridge add-on is 1.4.3"
+        ]
+      }
+    ]
+  },
   "1.3.1": {
     "title": "1.3.1 (Open Strut models directly)",
     "author": "sandyymandy",
