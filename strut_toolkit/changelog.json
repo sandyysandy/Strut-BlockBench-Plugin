@@ -1,6 +1,6 @@
 {
-  "1.3.2": {
-    "title": "1.3.2 (One Blender for each model)",
+  "1.5.0": {
+    "title": "1.5.0 (Edit in Blender, Opening Strut models, Scenes)",
     "author": "sandyymandy",
     "categories": [
       {
@@ -8,15 +8,17 @@
         "list": [
           "Edit in Blender gives each model a Blender of its own: a model is handed to a running Blender only when that Blender has no model open, otherwise a new Blender opens for it, so editing a second model no longer adds it to the first one's scene",
           "A Blender that is already editing a model only takes the requests addressed to it, so two models edited at once never receive each other's changes",
-          "The Strut Bridge add-on is 1.4.3"
+          "The Strut Bridge add-on is 1.4.3",
+          "File > Edit in Blender: saves the model and opens it in Blender with the Strut Bridge add-on, which the plugin carries and installs into Blender by itself (Tools > Install Blender Add-on does it on its own). A Blender that has the model open just reads the save; a running one with no model open is handed the model; otherwise a new Blender is started, so two models are edited in two Blenders",
+          "In Blender, meshes, cubes, groups, the armature, its weights, UVs and textures are edited and sent back into the .bbmodel; cubes stay cubes (moved, turned or resized whole, with their pivot), and only a cube that is no longer a box becomes a mesh, named in the report",
+          "In Blender, opening a model switches to a Strut workspace: the 3D view, a UV editor with the model's texture, and the Strut outliner, which lists the model as Blockbench does (groups in their colours, cubes, meshes, bones, in the model's order). Clicking selects as in Blockbench (a cube on its own, ready to move); it adds groups and meshes, makes cubes into one mesh, and moves parts between groups",
+          "In Blender, meshes turn as Blockbench turns them: a mesh turned or mirrored in Blender is drawn in Blockbench where Blender has it",
+          "In Blender, texture paint always lands on the model: reading the model again keeps the same images, so the UV editor no longer paints an old copy",
+          "Sending patches the file: what Blender changed is written, what Blockbench changed meanwhile is kept, and everything Blender has no part in (animations, physics, scenes, Strut's settings) is left as it was; a .bak of the file before is kept",
+          "What Blender sends is read here by itself, keeping the mode and the camera, or asked about when the project has unsaved changes (the Blender setting, under General, says where Blender is when it is not found)",
+          "Blender stays optional: nothing runs, and no permission is asked for, until Edit in Blender is used"
         ]
-      }
-    ]
-  },
-  "1.3.1": {
-    "title": "1.3.1 (Open Strut models directly)",
-    "author": "sandyymandy",
-    "categories": [
+      },
       {
         "title": "Strut Models",
         "list": [
@@ -25,13 +27,7 @@
           "A file that is not a Strut model this version can read gives a message saying so, instead of failing silently",
           "Opening or importing a .strutmodel asks for an image for each of its textures (the file has their names and UV sizes but no pixels) in one dialog; the images are set up with the model's UV sizes, and a texture skipped is drawn as the magenta and black placeholder, and only then"
         ]
-      }
-    ]
-  },
-  "1.3.0": {
-    "title": "1.3.0 (Opening a scene)",
-    "author": "sandyymandy",
-    "categories": [
+      },
       {
         "title": "Strut Scenes",
         "list": [
@@ -61,19 +57,6 @@
           "A flesh that collides with body now gets shapes made from its model, as in the game (only springs, chains and cloth did before), and the bones its presses list names always get a shape however many the model has",
           "A piece that rides on a flesh (a tip on a pouch) is moved and turned as the game does it: moved as one by where the cage takes its middle and turned by how the cage's surface turns there, keeping its own shape, where it was only slid before",
           "A part that collides with other is pressed by the body shapes of the other models of a previewed scene"
-        ]
-      },
-      {
-        "title": "Blender",
-        "list": [
-          "File > Edit in Blender: saves the model and opens it in Blender with the Strut Bridge add-on, which the plugin carries and installs into Blender by itself (Tools > Install Blender Add-on does it on its own). A Blender that has the model open just reads the save; a running one with no model open is handed the model; otherwise a new Blender is started, so two models are edited in two Blenders",
-          "In Blender, meshes, cubes, groups, the armature, its weights, UVs and textures are edited and sent back into the .bbmodel; cubes stay cubes (moved, turned or resized whole, with their pivot), and only a cube that is no longer a box becomes a mesh, named in the report",
-          "In Blender, opening a model switches to a Strut workspace: the 3D view, a UV editor with the model's texture, and the Strut outliner, which lists the model as Blockbench does (groups in their colours, cubes, meshes, bones, in the model's order). Clicking selects as in Blockbench (a cube on its own, ready to move); it adds groups and meshes, makes cubes into one mesh, and moves parts between groups",
-          "In Blender, meshes turn as Blockbench turns them: a mesh turned or mirrored in Blender is drawn in Blockbench where Blender has it",
-          "In Blender, texture paint always lands on the model: reading the model again keeps the same images, so the UV editor no longer paints an old copy",
-          "Sending patches the file: what Blender changed is written, what Blockbench changed meanwhile is kept, and everything Blender has no part in (animations, physics, scenes, Strut's settings) is left as it was; a .bak of the file before is kept",
-          "What Blender sends is read here by itself, keeping the mode and the camera, or asked about when the project has unsaved changes (the Blender setting, under General, says where Blender is when it is not found)",
-          "Blender stays optional: nothing runs, and no permission is asked for, until Edit in Blender is used"
         ]
       }
     ]
